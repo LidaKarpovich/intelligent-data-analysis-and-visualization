@@ -19,10 +19,10 @@ from feature_registry import FEATURE_ORDER_73, REGISTRY
 
 # ---------------------------------------------------------------- палитра (идентична task_2)
 INK, INK_2, MUTED = "#0b0b0b", "#52514e", "#898781"
-GRID, AXIS, SURFACE = "#e8e7e1", "#c3c2b7", "#ffffff"
+GRID, AXIS, SURFACE = "#e4e7ec", "#c5cad3", "#ffffff"
 BLUE, ORANGE, MISS = "#2a78d6", "#eb6834", "#a3162b"
 BLUE_LIGHT, ORANGE_LIGHT = "#9ec5f4", "#f7b599"
-GRAY, GRAY_LIGHT, BAND = "#a8a69e", "#d6d4cc", "#f3f2ee"
+GRAY, GRAY_LIGHT, BAND = "#98a2b3", "#d0d5dd", "#eef1f4"
 VAL_COLOR, OPER_COLOR = GRAY, BLUE
 
 FONT = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"
@@ -287,8 +287,12 @@ def fig_card_waterfall(slc: dict, tau: float) -> go.Figure:
     fig.update_xaxes(title_text="Логарифм шансов (log-odds · SHAP аддитивен в этой шкале)",
                      range=[lo - pad, hi + pad], showgrid=True, gridcolor=GRID, showline=True, linecolor=AXIS)
     fig.update_yaxes(showgrid=False, tickfont=dict(size=10 if len(labels) > 15 else 11, color=INK_2))
-    height = min(620, max(360, 100 + 44 * len(labels)))
-    return base(fig, height, legend=True, legend_y=1.03, margin=dict(l=8, r=42, t=46, b=46))
+    return base(fig, waterfall_px(len(labels)), legend=True, legend_y=1.03, margin=dict(l=8, r=42, t=46, b=46))
+
+
+def waterfall_px(n_labels: int) -> int:
+    """44 px на полосу плюс поля. Ниже 360 полосы не сжимаем, выше 620 не растим."""
+    return min(620, max(360, 100 + 44 * n_labels))
 
 
 def fig_card_balance(slc: dict) -> go.Figure:

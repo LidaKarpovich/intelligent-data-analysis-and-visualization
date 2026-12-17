@@ -11,9 +11,19 @@ import unittest
 import numpy as np
 import pandas as pd
 
+import dashboard_charts as ch
 import dashboard_data as dd
 from feature_registry import CAT_FEATURES_12, FEATURE_ORDER_73, NUMERIC_FEATURES_43, REGISTRY
 from prepare import compute_psi_numeric, hexbin_aggregate
+
+
+class TestWaterfallHeight(unittest.TestCase):
+    def test_bar_stays_thick_until_the_cap(self):
+        self.assertEqual(ch.waterfall_px(6), 364)
+        self.assertEqual(ch.waterfall_px(11), 584)
+        self.assertEqual(ch.waterfall_px(21), 620)
+        for n in (6, 11):
+            self.assertGreaterEqual(ch.waterfall_px(n), 100 + 44 * n)
 
 
 class TestRegistry(unittest.TestCase):

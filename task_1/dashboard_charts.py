@@ -21,10 +21,10 @@ import dashboard_data as dd
 
 # ---------------------------------------------------------------- палитра
 INK, INK_2, MUTED = "#0b0b0b", "#52514e", "#898781"
-GRID, AXIS, SURFACE = "#e8e7e1", "#c3c2b7", "#ffffff"
+GRID, AXIS, SURFACE = "#e4e7ec", "#c5cad3", "#ffffff"
 BLUE, ORANGE, RED = "#2a78d6", "#eb6834", "#e34948"
-GRAY, GRAY_LIGHT = "#a8a69e", "#d6d4cc"
-NEUTRAL_MID = "#f0efec"
+GRAY, GRAY_LIGHT = "#98a2b3", "#d0d5dd"
+NEUTRAL_MID = "#eef1f4"
 
 CLASS_COLORS = {dd.CLS_REAL: ORANGE, dd.CLS_FP: BLUE, dd.CLS_NONE: GRAY, dd.CLS_OTHER: GRAY_LIGHT}
 SEQ_BLUE = ["#eef5fd", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]

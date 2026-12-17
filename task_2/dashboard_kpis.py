@@ -30,8 +30,9 @@ TILES = {
                ("m_high", "Пропущено высокой критичности"), ("m_near", "Уверенные пропуски")],
     "errors": [("e_worst", "Где пропусков больше всего"), ("e_rare", "Пропуски на редких правилах"),
                ("e_new", "Пропуски на правилах вне обучения"), ("e_fp", "FP в приоритете (FPR)")],
-    "trust": [("t_auc", "Качество ранжирования (AUC)"), ("t_cal", "Модель завышает вероятность"),
-              ("t_flow", "Обогащение заполнено"), ("t_worst", "Худший месяц")],
+    "score": [("m_near", "Уверенные пропуски")],
+    "curves": [("t_auc", "Качество ранжирования (AUC)"), ("t_cal", "Модель завышает вероятность")],
+    "shift": [("t_flow", "Обогащение заполнено"), ("t_worst", "Худший месяц")],
 }
 TEXT_TILES = {"e_worst", "t_worst"}
 
@@ -190,7 +191,7 @@ def errors(oper: pd.DataFrame, c: dd.Confusion, cv: dd.Confusion | None = None, 
 def trust(oper: pd.DataFrame, val: pd.DataFrame, mon_oper: pd.DataFrame, meta: dict, acc: str = "на приёмке") -> dict:
     lab, lab_v = oper[oper["y"] >= 0], val[val["y"] >= 0]
     if lab.empty:
-        return empty("trust")
+        return empty("curves") | empty("shift")
     a, av = dd.auc(lab["y"], lab["proba"]), dd.auc(lab_v["y"], lab_v["proba"])
     out = _tile("t_auc", dd.fmt_num(a, 2) if np.isfinite(a) else DASH,
                 f"{acc} {dd.fmt_num(av, 2)}" if np.isfinite(av) else "",

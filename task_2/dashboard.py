@@ -40,7 +40,8 @@ METRIC_LOV = list(dd.METRICS)
 seg_metric = METRIC_LOV[0]
 
 NAV = [("/results", "1 · Итоги"), ("/agreement", "2 · Согласие"), ("/misses", "3 · Пропуски"),
-       ("/errors", "4 · Зоны ошибок"), ("/trust", "5 · Можно ли верить")]
+       ("/errors", "4 · Зоны ошибок"), ("/score", "5 · Уверенность"),
+       ("/curves", "6 · Кривые"), ("/shift", "7 · Сдвиг")]
 
 
 def _filters(s) -> dd.Filters:
@@ -220,27 +221,37 @@ misses_page = "\n\n".join([
 errors_page = "\n\n".join([
     question("Модель ошибается случайно или систематически? Где именно?"),
     kp.markup("errors"),
-    card("В каких срезах ошибок больше среднего", "fig_seg", 440, controls=(
+    card("В каких срезах ошибок больше среднего", "fig_seg", 380, controls=(
         "<|{seg_by}|selector|lov={SEG_LOV}|dropdown|label=Срез|on_change=on_segments|>\n\n"
         "<|{seg_metric}|selector|lov={METRIC_LOV}|dropdown|label=Ошибка|on_change=on_segments|>")),
-    card("Насколько модель была уверена, когда ошиблась", "fig_hist", 480),
 ])
 
-trust_page = "\n\n".join([
-    question("Можно ли верить оценке модели и не устарела ли она?"),
-    kp.markup("trust"),
-    card("Насколько модель различает инциденты и FP: ROC и PR с рабочим порогом", "fig_rocpr", 640),
-    two(card("Если модель пишет «30 %», сколько на самом деле инцидентов", "fig_cal", 400),
-        card("Что изменилось между приёмкой и эксплуатацией", "fig_dumbbell", 400)),
-    card("Когда модель начала устаревать", "fig_drift", 480),
+score_page = "\n\n".join([
+    question("Насколько модель была уверена, когда ошиблась?"),
+    kp.markup("score"),
+    card("Где лежат оценки найденных, ложных и пропущенных", "fig_hist", 480),
+])
+
+curves_page = "\n\n".join([
+    question("Насколько модель различает инциденты и ложные срабатывания?"),
+    kp.markup("curves"),
+    card("ROC и precision-recall на приёмке и в эксплуатации", "fig_rocpr", 580),
+])
+
+shift_page = "\n\n".join([
+    question("Не устарела ли модель после приёмки?"),
+    kp.markup("shift"),
+    two(card("Если модель пишет «30 %», сколько на самом деле инцидентов", "fig_cal", 340),
+        card("Что изменилось между приёмкой и эксплуатацией", "fig_dumbbell", 340)),
+    card("Когда модель начала устаревать", "fig_drift", 340),
 ])
 
 pages = {"/": root_page, "results": results_page, "agreement": agreement_page, "misses": misses_page,
-         "errors": errors_page, "trust": trust_page}
+         "errors": errors_page, "score": score_page, "curves": curves_page, "shift": shift_page}
 
 stylekit = {
     "color_primary": "#2a78d6", "color_secondary": "#52514e",
-    "color_background_light": "#f6f7f9", "color_paper_light": "#ffffff",
+    "color_background_light": "#eef1f4", "color_paper_light": "#ffffff",
     "font_family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
     "border_radius": 10, "input_button_height": "40px", "root_margin": "0",
 }

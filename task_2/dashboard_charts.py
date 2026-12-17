@@ -25,10 +25,10 @@ import dashboard_data as dd
 
 # ---------------------------------------------------------------- палитра
 INK, INK_2, MUTED = "#0b0b0b", "#52514e", "#898781"
-GRID, AXIS, SURFACE = "#e8e7e1", "#c3c2b7", "#ffffff"
+GRID, AXIS, SURFACE = "#e4e7ec", "#c5cad3", "#ffffff"
 BLUE, ORANGE, MISS = "#2a78d6", "#eb6834", "#a3162b"
 BLUE_LIGHT = "#9ec5f4"
-GRAY, GRAY_LIGHT, BAND = "#a8a69e", "#d6d4cc", "#f3f2ee"
+GRAY, GRAY_LIGHT, BAND = "#98a2b3", "#d0d5dd", "#eef1f4"
 VAL_COLOR, OPER_COLOR = GRAY, BLUE
 
 FONT = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"
@@ -193,9 +193,9 @@ def fig_gains(val: pd.DataFrame, oper: pd.DataFrame, thr: float) -> go.Figure:
                                showarrow=True, arrowhead=0, arrowcolor=AXIS, axref="x", ayref="y",
                                ax=0.42, ay=0.62 if name == "приёмка" else 0.50, xanchor="left",
                                font=dict(size=11, color=INK_2), bgcolor="rgba(255,255,255,0.85)")
-    fig.add_vline(x=dd.TOP_SHARE, line=dict(color=OPER_COLOR, width=2, dash="dash"),
-                  layer="below", annotation_text=f"{dd.TOP_SHARE:.0%} очереди",
-                  annotation_position="bottom right", annotation_font=dict(size=11, color=OPER_COLOR))
+    fig.add_vline(x=dd.TOP_SHARE, line=dict(color="#101828", width=1.5, dash="dash"),
+                  layer="below", annotation_text="20 % очереди",
+                  annotation_position="bottom right", annotation_font=dict(size=11, color="#101828"))
     fig.update_xaxes(title_text="Доля очереди, разобранной сверху вниз по оценке модели", range=[0, 1],
                      **_pct_axis(dtick=0.2))
     fig.update_yaxes(title_text="Доля найденных реальных инцидентов", range=[0, 1.02], **_pct_axis(dtick=0.2))
@@ -389,7 +389,7 @@ def fig_score_hist(d: pd.DataFrame, thr: float) -> go.Figure:
     fig.update_yaxes(title_text="FP", tickformat=",d", row=1, col=1)
     fig.update_yaxes(title_text="Найдены", tickformat=",d", row=2, col=1)
     fig.update_yaxes(title_text="Пропущены", tickformat=",d", row=3, col=1)
-    return base(fig, 460, legend=True, barmode="overlay", margin=dict(l=8, r=16, t=36, b=8))
+    return base(fig, 480, legend=True, barmode="overlay", margin=dict(l=8, r=16, t=36, b=8))
 
 
 # ================================================================ 5. ДОВЕРИЕ К ОЦЕНКЕ
@@ -447,7 +447,7 @@ def fig_roc_pr(val: pd.DataFrame, oper: pd.DataFrame, thr: float, val_title: str
         if a.text in titles and a.text:
             a.update(font=dict(size=12, color=INK_2), x=a.x - 0.225, xanchor="left")
     fig.update_xaxes(showline=True, linecolor=AXIS, showgrid=True, gridcolor=GRID)
-    return base(fig, 620, margin=dict(l=8, r=16, t=28, b=8))
+    return base(fig, 580, margin=dict(l=8, r=16, t=28, b=8))
 
 
 
@@ -476,7 +476,7 @@ def fig_calibration(val: pd.DataFrame, oper: pd.DataFrame) -> go.Figure:
                            "(%{customdata[1]:,} из %{customdata[0]:,} карточек)<extra></extra>")))
     fig.update_xaxes(title_text="Что пишет модель: средняя оценка в группе карточек", range=[0, top], **_pct_axis())
     fig.update_yaxes(title_text="Что оказалось: доля реальных инцидентов", range=[0, top], **_pct_axis())
-    return base(fig, 380, legend=True, margin=dict(l=8, r=16, t=36, b=8))
+    return base(fig, 340, legend=True, margin=dict(l=8, r=16, t=36, b=8))
 
 
 def fig_dumbbell(rows: list[tuple[str, float, float]]) -> go.Figure:
@@ -501,7 +501,7 @@ def fig_dumbbell(rows: list[tuple[str, float, float]]) -> go.Figure:
                              hovertemplate="%{y}<br>эксплуатация: %{x:.1%}<extra></extra>"))
     fig.update_xaxes(range=[0, 1.08], showgrid=True, gridcolor=GRID, showline=False, **_pct_axis(dtick=0.2))
     fig.update_yaxes(showgrid=False, tickfont=dict(size=12, color=INK_2))
-    return base(fig, 300, legend=True, margin=dict(l=8, r=24, t=36, b=8))
+    return base(fig, 340, legend=True, margin=dict(l=8, r=24, t=36, b=8))
 
 
 def fig_drift(mon: pd.DataFrame, sel: pd.Period | None = None) -> go.Figure:
@@ -537,4 +537,4 @@ def fig_drift(mon: pd.DataFrame, sel: pd.Period | None = None) -> go.Figure:
     for a in fig.layout.annotations[:3]:   # заголовки панелей — первые три аннотации make_subplots
         a.update(font=dict(size=12, color=INK_2), x=0, xanchor="left")
     fig.update_xaxes(showline=True, linecolor=AXIS)
-    return base(fig, 460, margin=dict(l=8, r=16, t=28, b=8))
+    return base(fig, 340, margin=dict(l=8, r=16, t=28, b=8))

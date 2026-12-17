@@ -28,10 +28,13 @@ STORE = dd.load()
 # ---------------------------------------------------------------- опции селекторов
 NAV = [
     ("/card", "1 · Почему так?"),
-    ("/similar", "2 · Похожие карточки"),
-    ("/global", "3 · Весь поток"),
-    ("/drift", "4 · Дрейф"),
-    ("/cases", "5 · Проверка кейсов"),
+    ("/similar", "2 · Похожие"),
+    ("/neighbors", "3 · Соседи"),
+    ("/signals", "4 · Сигналы"),
+    ("/shape", "5 · Форма признака"),
+    ("/corr", "6 · Почему не PDP"),
+    ("/drift", "7 · Дрейф"),
+    ("/cases", "8 · Проверка"),
 ]
 
 OUTCOME_LOV = ["Все (8)", "FN", "FP", "TP", "TN"]
@@ -128,10 +131,13 @@ def header_caption(store: dd.Store, tau: float) -> str:
 
 def view_card(store: dd.Store, eid: int, tau: float, n_top: int, detail: str) -> dict:
     slc = dd.slice_top_n(store, eid, n_top, detail)
+    fig_wf = ch.fig_card_waterfall(slc, tau)
+    px = int(getattr(fig_wf.layout, "height", None) or ch.waterfall_px(n_top + 1))
     return (
         kp.page_card(store, eid, tau, slc)
         | dict(
-            fig_card_wf=ch.fig_card_waterfall(slc, tau),
+            fig_card_wf=fig_wf,
+            wf_height=f"{px}px",
             fig_card_bal=ch.fig_card_balance(slc),
             tbl_card_fields=dd.build_card_table(store, eid, n_top, only_top=False),
         )
@@ -376,17 +382,20 @@ def on_init(state):
 
 
 # ---------------------------------------------------------------- разметка страниц
-def card(title: str, fig: str, height: int | str, controls: str = "", n_ctl: int = 0) -> str:
-    # Экранируем вертикальную черту, чтобы Taipy не обрезал заголовки
+def card(title: str, fig: str, height: int | str, controls: str = "", n_ctl: int = 0, note: str = "") -> str:
+    # Экранируем вертикальную черту, чтобы Taipy не обрезал заголовки.
+    # Строка высоты вида "{wf_height}" подставляется как привязка Taipy, не как CSS auto.
     safe_title = title.replace("|", "∣")
+    note_html = f"<|{note}|text|class_name=card-note|>\n" if note else ""
     if controls:
         cols = " ".join(["1"] * max(n_ctl, 1))
         head = (
             f"<|{safe_title}|text|class_name=card-title|>\n"
+            f"{note_html}"
             f"<|layout|columns={cols}|gap=12px|class_name=card-controls|\n{controls}\n|>"
         )
     else:
-        head = f"<|{safe_title}|text|class_name=card-title|>"
+        head = f"<|{safe_title}|text|class_name=card-title|>\n{note_html}".rstrip("\n")
     chart_height = f"{height}px" if isinstance(height, int) else height
     return (
         f"<|part|class_name=card|\n{head}\n"
@@ -444,8 +453,8 @@ card_page = "\n\n".join([
     question("Почему модель дала выбранной карточке именно такую оценку?"),
     kp.markup("card"),
     card(
-        "Вклад признаков в решение модели (SHAP Waterfall · log-odds; объясняет модель, не причинность)",
-        "fig_card_wf", "auto",
+        "Куда признаки сдвинули оценку этой карточки?",
+        "fig_card_wf", "{wf_height}",
         controls=(
             "<|part|class_name=slider-box-sm|\n"
             "<|Top-N признаков: {top_n}|text|class_name=slider-label|>\n"
@@ -453,130 +462,147 @@ card_page = "\n\n".join([
             "<|{detail_lvl}|selector|lov={DETAIL_LOV}|dropdown|label=Уровень детализации|on_change=on_card_ctl|>"
         ),
         n_ctl=2,
+        note="Вклад объясняет оценку модели, не причину инцидента.",
     ),
-    card("Баланс аргументов модели: суммарный вклад «за инцидент» (+) против «за FP» (−)", "fig_card_bal", 230),
-    table_card("Все 73 поля карточки: значения, тип (поле карточки / сконструирован) и вклады SHAP", "tbl_card_fields", page_size=15),
+    card("Сколько аргументов за инцидент и сколько за ложное?", "fig_card_bal", 180),
+    table_card("Поля карточки и их вклады", "tbl_card_fields", page_size=8),
 ])
 
 similar_page = "\n\n".join([
-    question("Насколько похожие вердикты получают похожие карточки в потоке?"),
+    question("Где эта карточка среди всего потока?"),
     kp.markup("similar"),
     card(
-        "Карта похожести карточек: гексагональная плотность области модели (~41,7 тыс.) + команда 5 и 20-NN",
-        "fig_hexmap", 540,
+        "Где эта карточка среди всего потока?",
+        "fig_hexmap", 500,
         controls=(
             "<|{map_space}|selector|lov={SPACE_LOV}|dropdown|label=Пространство проекции|on_change=on_similar_ctl|>\n\n"
-            "<|{map_color}|selector|lov={COLOR_LOV}|dropdown|label=Окраска ячеек Hexbin|on_change=on_similar_ctl|>"
+            "<|{map_color}|selector|lov={COLOR_LOV}|dropdown|label=Окраска ячеек|on_change=on_similar_ctl|>"
         ),
         n_ctl=2,
     ),
+])
+
+neighbors_page = "\n\n".join([
+    question("Как вклады у похожих карточек?"),
     two(
         card(
-            "Распределение вкладов SHAP в группе похожих карточек (звезда — выбранная карточка)",
-            "fig_violin", 460,
+            "Как вклады у похожих карточек?",
+            "fig_violin", 420,
             controls="<|{group_mode}|selector|lov={GROUP_LOV}|dropdown|label=Группа сравнения|on_change=on_similar_ctl|>",
             n_ctl=1,
         ),
-        table_card("20 ближайших соседей в многомерном пространстве (косинусное сходство)", "tbl_neighbors", page_size=10),
+        table_card("Двадцать ближайших карточек", "tbl_neighbors", page_size=10),
         cols="3 2",
     ),
 ])
 
-global_page = "\n\n".join([
-    question("На какие сигналы модель опирается во всём потоке и как форма признаков влияет на скор?"),
+signals_page = "\n\n".join([
+    question("На какие поля модель опирается во всём потоке?"),
     kp.markup("global"),
     two(
         card(
-            "SHAP Summary Plot (Beeswarm): сила и направление топ-15 полей",
-            "fig_beeswarm", 500,
+            "Куда толкает поле: к инциденту или к ложному?",
+            "fig_beeswarm", 440,
             controls="<|{bw_sample}|selector|lov={SAMPLE_LOV}|dropdown|label=Выборка|on_change=on_global_ctl|>",
             n_ctl=1,
         ),
-        card("Глобальная важность по выборкам (средний модуль SHAP) и проверка Ablation", "fig_global_dot", 500),
+        card("Какие поля сильны в среднем?", "fig_global_dot", 440),
     ),
+])
+
+shape_page = "\n\n".join([
+    question("Как значение признака меняет оценку?"),
     two(
         card(
-            "Числовой признак: ALE, PDP, ICE и распределение (гистограмма / KDE)",
-            "fig_ale", 520,
+            "Как числовое поле меняет оценку?",
+            "fig_ale", 480,
             controls=(
-                "<|{num_feat_lbl}|selector|lov={NUM_LOV}|dropdown|label=Числовой признак (43)|on_change=on_global_ctl|>\n\n"
+                "<|{num_feat_lbl}|selector|lov={NUM_LOV}|dropdown|label=Числовой признак|on_change=on_global_ctl|>\n\n"
                 "<|{curve_period}|selector|lov={SAMPLE_LOV}|dropdown|label=Период|on_change=on_global_ctl|>\n\n"
-                "<|{ale_y_mode}|selector|lov={ALE_Y_LOV}|dropdown|label=Ось вероятности (Y)|on_change=on_global_ctl|>\n\n"
+                "<|{ale_y_mode}|selector|lov={ALE_Y_LOV}|dropdown|label=Ось Y|on_change=on_global_ctl|>\n\n"
                 "<|{ale_dist_mode}|selector|lov={DIST_MODE_LOV}|dropdown|label=Нижний график|on_change=on_global_ctl|>\n\n"
                 "<|part|class_name=slider-box-sm|\n"
-                "<|Сглаживание KDE (bw): {kde_bw}|text|class_name=slider-label|>\n"
+                "<|Сглаживание KDE: {kde_bw}|text|class_name=slider-label|>\n"
                 "<|{kde_bw}|slider|min=0.2|max=2.5|step=0.1|continuous=False|on_change=on_global_ctl|>\n|>"
             ),
-            n_ctl=3,
+            n_ctl=5,
         ),
         card(
-            "Категориальное поле: group-PDP (what-if подстановка уровня целиком)",
-            "fig_gpdp", 520,
-            controls="<|{cat_feat_lbl}|selector|lov={CAT_LOV}|dropdown|label=Категориальное поле (12)|on_change=on_global_ctl|>",
+            "Как уровень категории меняет оценку?",
+            "fig_gpdp", 480,
+            controls="<|{cat_feat_lbl}|selector|lov={CAT_LOV}|dropdown|label=Категориальное поле|on_change=on_global_ctl|>",
             n_ctl=1,
         ),
     ),
-    card("Группы коррелированных числовых признаков (Спирмен |ρ| ≥ 0,50 — почему нужен ALE вместо PDP)", "fig_corr_hm", 560),
+])
+
+corr_page = "\n\n".join([
+    question("Почему для связанных полей не хватает одного PDP?"),
+    kp.markup("corr"),
+    card("Какие числовые поля связаны между собой?", "fig_corr_hm", 460),
 ])
 
 drift_page = "\n\n".join([
-    question("Как изменились распределения признаков и их SHAP-вклады от приёмки к эксплуатации?"),
+    question("Что изменилось от приёмки к эксплуатации?"),
     kp.markup("drift"),
     two(
         card(
-            "Сдвиг глобальной важности SHAP (Приёмка → Эксплуатация) и индекс дрейфа PSI",
+            "Какие поля сдвинулись от приёмки к эксплуатации?",
             "fig_drift_db", 470,
             controls=(
                 "<|{drift_filter}|selector|lov={DRIFT_FILTER_LOV}|dropdown|label=Показать поля|on_change=on_drift_ctl|>\n\n"
                 "<|{drift_sort}|selector|lov={DRIFT_SORT_LOV}|dropdown|label=Сортировка|on_change=on_drift_ctl|>\n\n"
-                "<|{drift_page}|selector|lov={DRIFT_PAGE_LOV}|dropdown|label=Страница (по 10 полей)|on_change=on_drift_ctl|>\n\n"
+                "<|{drift_page}|selector|lov={DRIFT_PAGE_LOV}|dropdown|label=Страница|on_change=on_drift_ctl|>\n\n"
                 "<|layout|columns=1 1|gap=8px|\n"
                 "<|← Пред.|button|on_action=on_drift_prev|class_name=reset|>\n"
                 "<|След. →|button|on_action=on_drift_next|class_name=reset|>\n|>"
             ),
-            n_ctl=2,
+            n_ctl=4,
         ),
         card(
-            "Профиль распределения признака: Приёмка против Эксплуатации",
+            "Как распределено выбранное поле?",
             "fig_drift_dist", 500,
-            controls="<|{drift_feat_lbl}|selector|lov={DRIFT_FEAT_LOV}|dropdown|label=Поле (73)|on_change=on_drift_ctl|>",
+            controls="<|{drift_feat_lbl}|selector|lov={DRIFT_FEAT_LOV}|dropdown|label=Поле|on_change=on_drift_ctl|>",
             n_ctl=1,
         ),
     ),
 ])
 
 cases_page = "\n\n".join([
-    question("Где объяснение модели подтверждается данными, а где оно выглядит сомнительно?"),
+    question("Где объяснение подтверждается данными, а где нет?"),
     """
 <|part|class_name=card|
 <|layout|columns=2 1 auto|gap=12px|class_name=card-head|
-<|{case_sel}|selector|lov={CASE_LOV}|dropdown|label=Кейс команды 5 для проверки|on_change=on_case_ctl|>
+<|{case_sel}|selector|lov={CASE_LOV}|dropdown|label=Кейс команды 5|on_change=on_case_ctl|>
 
-<|{verif_period}|selector|lov={VERIF_PER_LOV}|dropdown|label=Историческая база сверки|on_change=on_case_ctl|>
+<|{verif_period}|selector|lov={VERIF_PER_LOV}|dropdown|label=База сверки|on_change=on_case_ctl|>
 
-<|Открыть на вкладке «1 · Почему так?»|button|on_action=on_open_case_in_card|class_name=reset|>
+<|Открыть на «Почему так?»|button|on_action=on_open_case_in_card|class_name=reset|>
 |>
 <|{case_summary_text}|text|class_name=case-summary|>
 |>
 """,
     kp.markup("cases"),
     card(
-        "Сверка топ-12 признаков кейса: вклад SHAP модели против фактической доли инцидентов (95 % ДИ Уилсона)",
-        "fig_verify", 520,
+        "Совпадает ли вклад с долей инцидентов рядом?",
+        "fig_verify", 460,
         controls=(
             "<|{verif_scale}|selector|lov={VERIF_SCALE_LOV}|dropdown|label=Масштаб оси долей|on_change=on_case_ctl|>\n\n"
             "<|{verif_ci_mode}|selector|lov={VERIF_CI_LOV}|dropdown|label=Доверительные интервалы|on_change=on_case_ctl|>"
         ),
         n_ctl=2,
     ),
-    table_card("Детальная таблица верификации топ-12 признаков кейса", "tbl_verify", page_size=12),
+    table_card("Топ-12 признаков кейса", "tbl_verify", page_size=12),
 ])
 
 pages = {
     "/": root_page,
     "card": card_page,
     "similar": similar_page,
-    "global": global_page,
+    "neighbors": neighbors_page,
+    "signals": signals_page,
+    "shape": shape_page,
+    "corr": corr_page,
     "drift": drift_page,
     "cases": cases_page,
 }
@@ -584,7 +610,7 @@ pages = {
 stylekit = {
     "color_primary": "#2a78d6",
     "color_secondary": "#52514e",
-    "color_background_light": "#f6f7f9",
+    "color_background_light": "#eef1f4",
     "color_paper_light": "#ffffff",
     "font_family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
     "border_radius": 10,

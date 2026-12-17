@@ -20,27 +20,33 @@ TILES = {
         ("ov_n", "Карточек"),
         ("ov_fp", "Доля False Positive"),
         ("ov_real", "Реальных инцидентов"),
+        ("ov_crit", "Взятие критических карточек"),
+    ],
+    "composition": [
         ("ov_ratio", "Ложных на один инцидент"),
         ("ov_none", "Без вердикта"),
         ("ov_react", "Медиана взятия в работу"),
-        ("ov_crit", "Взятие критических карточек"),
         ("ov_trend", "Поток к концу периода"),
     ],
-    "compare": [
+    "rules": [
         ("cp_top", "Топ-10 правил SIEM"),
         ("cp_noise", "Правил-«шумов» в топ-10"),
         ("cp_irp", "Самая «шумная» категория IRP"),
         ("cp_peak", "Пик нагрузки"),
     ],
-    "eda": [
+    "wait": [
         ("ed_day", "Ждут взятия дольше суток"),
         ("ed_inst", "Взяты «мгновенно»"),
-        ("ed_sigma", "Часов выше «среднее + 3σ»"),
         ("ed_l2", "Решение на L2 против L1"),
     ],
-    "flows": [
+    "shape": [
+        ("ed_sigma", "Часов выше «среднее + 3σ»"),
+    ],
+    "flow": [
         ("fl_delta", "Изменение потока"),
         ("fl_main", "Главный вклад в изменение"),
+    ],
+    "search": [
         ("fl_tune", "Правил без инцидентов в топ-20"),
         ("fl_ext", "Внешних адресов в топ-20 src"),
     ],
@@ -93,7 +99,7 @@ def _times(a: float, b: float) -> str:
 # ================================================================ Обзор
 def overview(d: pd.DataFrame, dates: pd.DatetimeIndex | None = None) -> dict:
     if d.empty:
-        return empty("overview")
+        return empty("overview") | empty("composition")
     n = len(d)
     days = len(dates) if dates is not None and len(dates) else int(d["date"].nunique())
     fp, real, none = _share(d, dd.CLS_FP), _share(d, dd.CLS_REAL), _share(d, dd.CLS_NONE)
@@ -174,7 +180,7 @@ def _trend(d: pd.DataFrame, dates: pd.DatetimeIndex | None = None) -> tuple[floa
 # ================================================================ Сравнение
 def compare(d: pd.DataFrame) -> dict:
     if d.empty:
-        return empty("compare")
+        return empty("rules")
     out = {}
     vc = d["rule"].value_counts()
     k = min(10, len(vc))
@@ -210,7 +216,7 @@ def compare(d: pd.DataFrame) -> dict:
 # ================================================================ Распределения
 def eda(d: pd.DataFrame, hourly: pd.Series | None = None) -> dict:
     if d.empty:
-        return empty("eda")
+        return empty("wait") | empty("shape")
     out = {}
     react_all = pd.to_numeric(d["react_min"], errors="coerce").dropna()
     if len(react_all):

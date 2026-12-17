@@ -7,10 +7,13 @@ dashboard.py — дашборд Taipy «SOC · триаж алертов SIEM»:
 и открыть http://localhost:5002
 
 Страницы (на каждой — KPI-плитки и графики; выводы текстом — в REPORT.md, см. report.py):
-    Обзор              — ключевые цифры, динамика и состав исходов
-    Сравнение          — правила SIEM, категории IRP, нагрузка по часам, таблица
-    Распределения      — время реакции и решения, интенсивность потока, признаки
-    Потоки и плотность — категория → вердикт, изменение потока, плотность, источники, правила
+    Обзор        — объём, доля FP, инциденты, критические, поток по дням
+    Состав       — ложные на инцидент, без вердикта, скорость, тренд, исход и вердикт
+    Правила      — топ правил, шум выше среднего, таблица
+    Ожидание     — гистограмма взятия в работу, группы, L2
+    Форма        — когда приходят алерты, QQ и плотность
+    Потоки       — категория → вердикт и изменение потока
+    Где искать   — плотность, адреса, правила с инцидентами
 """
 from __future__ import annotations
 
@@ -41,8 +44,9 @@ sankey_left = SANKEY_LOV[0]
 HEX_LOV = ch.HEX_MODES
 hex_mode = HEX_LOV[0]
 
-NAV = [("/overview", "Обзор"), ("/compare", "Сравнение"), ("/eda", "Распределения"),
-       ("/flows", "Потоки и плотность")]
+NAV = [("/overview", "Обзор"), ("/composition", "Состав"), ("/rules", "Правила"),
+       ("/wait", "Ожидание"), ("/shape", "Форма"), ("/flow", "Потоки"),
+       ("/search", "Где искать")]
 
 
 def _filters(s) -> dd.Filters:
@@ -221,50 +225,49 @@ root_page = """
 overview_page = """
 """ + kp.markup("overview") + """
 
-<|layout|columns=3 2|gap=16px|
-<|part|class_name=card|
-<|Как меняется исход карточек|text|class_name=card-title|>
-<|chart|figure={fig_mix}|plot_config={PLOT_CONFIG}|height=380px|>
-|>
-<|part|class_name=card|
-<|Какой вердикт получает карточка?|text|class_name=card-title|>
-<|chart|figure={fig_verdicts}|plot_config={PLOT_CONFIG}|height=380px|>
-|>
-|>
-
 <|part|class_name=card|
 <|Сколько карточек поступает каждый день|text|class_name=card-title|>
-<|chart|figure={fig_daily}|plot_config={PLOT_CONFIG}|height=340px|>
+<|chart|figure={fig_daily}|plot_config={PLOT_CONFIG}|height=300px|>
 |>
 """
 
-compare_page = """
-""" + kp.markup("compare") + """
+composition_page = """
+""" + kp.markup("composition") + """
+
+<|layout|columns=3 2|gap=16px|
+<|part|class_name=card|
+<|Как меняется исход карточек|text|class_name=card-title|>
+<|chart|figure={fig_mix}|plot_config={PLOT_CONFIG}|height=340px|>
+|>
+<|part|class_name=card|
+<|Какой вердикт получает карточка?|text|class_name=card-title|>
+<|chart|figure={fig_verdicts}|plot_config={PLOT_CONFIG}|height=340px|>
+|>
+|>
+"""
+
+rules_page = """
+""" + kp.markup("rules") + """
 
 <|layout|columns=1 1|gap=16px|
 <|part|class_name=card|
 <|Какие правила SIEM дают больше всего карточек|text|class_name=card-title|>
-<|chart|figure={fig_top_rules}|plot_config={PLOT_CONFIG}|height=400px|>
+<|chart|figure={fig_top_rules}|plot_config={PLOT_CONFIG}|height=360px|>
 |>
 <|part|class_name=card|
 <|Где «шума» больше среднего|text|class_name=card-title|>
-<|chart|figure={fig_fp_dev}|plot_config={PLOT_CONFIG}|height=400px|>
+<|chart|figure={fig_fp_dev}|plot_config={PLOT_CONFIG}|height=360px|>
 |>
-|>
-
-<|part|class_name=card|
-<|Когда поступают алерты: день недели × час|text|class_name=card-title|>
-<|chart|figure={fig_heat}|plot_config={PLOT_CONFIG}|height=300px|>
 |>
 
 <|part|class_name=card|
 <|У каких правил объём, исход и скорость реакции не совпадают?|text|class_name=card-title|>
-<|{rules_tbl}|table|show_all|downloadable|class_name=rules-table|>
+<|{rules_tbl}|table|page_size=8|show_all=False|downloadable|class_name=rules-table|>
 |>
 """
 
-eda_page = """
-""" + kp.markup("eda") + """
+wait_page = """
+""" + kp.markup("wait") + """
 
 <|part|class_name=card|
 <|layout|columns=1 auto|class_name=card-head|
@@ -272,26 +275,7 @@ eda_page = """
 
 <|{hist_crit}|selector|lov={HIST_LOV}|dropdown|label=Критичность|on_change=on_hist|>
 |>
-<|chart|figure={fig_hist}|plot_config={PLOT_CONFIG}|height=360px|>
-|>
-
-<|layout|columns=1 1|gap=16px|
-<|part|class_name=card|
-<|layout|columns=1 auto|class_name=card-head|
-<|Подходит ли «правило трёх сигм» для порогов SIEM|text|class_name=card-title|>
-
-<|{qq_log}|toggle|label=ln(1 + x)|on_change=on_qq|>
-|>
-<|chart|figure={fig_qq}|plot_config={PLOT_CONFIG}|height=360px|>
-|>
-<|part|class_name=card|
-<|layout|columns=1 auto|class_name=card-head|
-<|Чем реальные инциденты отличаются от False Positive|text|class_name=card-title|>
-
-<|{kde_feature}|selector|lov={KDE_LOV}|dropdown|label=Признак|on_change=on_kde|>
-|>
-<|chart|figure={fig_kde}|plot_config={PLOT_CONFIG}|height=360px|>
-|>
+<|chart|figure={fig_hist}|plot_config={PLOT_CONFIG}|height=320px|>
 |>
 
 <|layout|columns=1 1|gap=16px|
@@ -301,17 +285,45 @@ eda_page = """
 
 <|{violin_by}|selector|lov={VIOLIN_LOV}|dropdown|label=Группировка|on_change=on_violin|>
 |>
-<|chart|figure={fig_violin}|plot_config={PLOT_CONFIG}|height=400px|>
+<|chart|figure={fig_violin}|plot_config={PLOT_CONFIG}|height=340px|>
 |>
 <|part|class_name=card|
 <|Насколько дольше живёт карточка после эскалации на L2?|text|class_name=card-title|>
-<|chart|figure={fig_rain}|plot_config={PLOT_CONFIG}|height=400px|>
+<|chart|figure={fig_rain}|plot_config={PLOT_CONFIG}|height=340px|>
 |>
 |>
 """
 
-flows_page = """
-""" + kp.markup("flows") + """
+shape_page = """
+""" + kp.markup("shape") + """
+
+<|part|class_name=card|
+<|Когда поступают алерты: день недели × час|text|class_name=card-title|>
+<|chart|figure={fig_heat}|plot_config={PLOT_CONFIG}|height=260px|>
+|>
+
+<|layout|columns=1 1|gap=16px|
+<|part|class_name=card|
+<|layout|columns=1 auto|class_name=card-head|
+<|Подходит ли «правило трёх сигм» для порогов SIEM|text|class_name=card-title|>
+
+<|{qq_log}|toggle|label=ln(1 + x)|on_change=on_qq|>
+|>
+<|chart|figure={fig_qq}|plot_config={PLOT_CONFIG}|height=320px|>
+|>
+<|part|class_name=card|
+<|layout|columns=1 auto|class_name=card-head|
+<|Чем реальные инциденты отличаются от False Positive|text|class_name=card-title|>
+
+<|{kde_feature}|selector|lov={KDE_LOV}|dropdown|label=Признак|on_change=on_kde|>
+|>
+<|chart|figure={fig_kde}|plot_config={PLOT_CONFIG}|height=320px|>
+|>
+|>
+"""
+
+flow_page = """
+""" + kp.markup("flow") + """
 
 <|layout|columns=1 1|gap=16px|
 <|part|class_name=card|
@@ -320,13 +332,17 @@ flows_page = """
 
 <|{sankey_left}|selector|lov={SANKEY_LOV}|dropdown|label=Слева|on_change=on_sankey|>
 |>
-<|chart|figure={fig_sankey}|plot_config={PLOT_CONFIG}|height=480px|>
+<|chart|figure={fig_sankey}|plot_config={PLOT_CONFIG}|height=420px|>
 |>
 <|part|class_name=card|
 <|За счёт чего изменился поток карточек|text|class_name=card-title|>
-<|chart|figure={fig_wf}|plot_config={PLOT_CONFIG}|height=480px|>
+<|chart|figure={fig_wf}|plot_config={PLOT_CONFIG}|height=420px|>
 |>
 |>
+"""
+
+search_page = """
+""" + kp.markup("search") + """
 
 <|part|class_name=card|
 <|layout|columns=1 auto|class_name=card-head|
@@ -334,27 +350,28 @@ flows_page = """
 
 <|{hex_mode}|selector|lov={HEX_LOV}|dropdown|label=Оси|on_change=on_hex|>
 |>
-<|chart|figure={fig_hex}|plot_config={PLOT_CONFIG}|height=460px|>
+<|chart|figure={fig_hex}|plot_config={PLOT_CONFIG}|height=360px|>
 |>
 
-<|layout|columns=2 3|gap=16px|
+<|layout|columns=1 1|gap=16px|
 <|part|class_name=card|
 <|Какие адреса-источники порождают больше всего карточек?|text|class_name=card-title|>
-<|chart|figure={fig_dot}|plot_config={PLOT_CONFIG}|height=520px|>
+<|chart|figure={fig_dot}|plot_config={PLOT_CONFIG}|height=340px|>
 |>
 <|part|class_name=card|
 <|Какие правила долго разбирают и при этом находят реальные инциденты?|text|class_name=card-title|>
-<|chart|figure={fig_bubble}|plot_config={PLOT_CONFIG}|height=520px|>
+<|chart|figure={fig_bubble}|plot_config={PLOT_CONFIG}|height=340px|>
 |>
 |>
 """
 
-pages = {"/": root_page, "overview": overview_page, "compare": compare_page, "eda": eda_page,
-         "flows": flows_page}
+pages = {"/": root_page, "overview": overview_page, "composition": composition_page,
+         "rules": rules_page, "wait": wait_page, "shape": shape_page,
+         "flow": flow_page, "search": search_page}
 
 stylekit = {
     "color_primary": "#2a78d6", "color_secondary": "#52514e",
-    "color_background_light": "#f6f7f9", "color_paper_light": "#ffffff",
+    "color_background_light": "#eef1f4", "color_paper_light": "#ffffff",
     "font_family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
     "border_radius": 10, "input_button_height": "40px", "root_margin": "0",
 }
