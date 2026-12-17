@@ -376,7 +376,7 @@ def on_init(state):
 
 
 # ---------------------------------------------------------------- разметка страниц
-def card(title: str, fig: str, height: int, controls: str = "", n_ctl: int = 0) -> str:
+def card(title: str, fig: str, height: int | str, controls: str = "", n_ctl: int = 0) -> str:
     # Экранируем вертикальную черту, чтобы Taipy не обрезал заголовки
     safe_title = title.replace("|", "∣")
     if controls:
@@ -387,9 +387,10 @@ def card(title: str, fig: str, height: int, controls: str = "", n_ctl: int = 0) 
         )
     else:
         head = f"<|{safe_title}|text|class_name=card-title|>"
+    chart_height = f"{height}px" if isinstance(height, int) else height
     return (
         f"<|part|class_name=card|\n{head}\n"
-        f"<|chart|figure={{{fig}}}|plot_config={{PLOT_CONFIG}}|height={height}px|>\n|>"
+        f"<|chart|figure={{{fig}}}|plot_config={{PLOT_CONFIG}}|height={chart_height}|>\n|>"
     )
 
 
@@ -444,7 +445,7 @@ card_page = "\n\n".join([
     kp.markup("card"),
     card(
         "Вклад признаков в решение модели (SHAP Waterfall · log-odds; объясняет модель, не причинность)",
-        "fig_card_wf", 620,
+        "fig_card_wf", "auto",
         controls=(
             "<|part|class_name=slider-box-sm|\n"
             "<|Top-N признаков: {top_n}|text|class_name=slider-label|>\n"

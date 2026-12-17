@@ -221,11 +221,6 @@ root_page = """
 overview_page = """
 """ + kp.markup("overview") + """
 
-<|part|class_name=card|
-<|Сколько карточек поступает каждый день|text|class_name=card-title|>
-<|chart|figure={fig_daily}|plot_config={PLOT_CONFIG}|height=340px|>
-|>
-
 <|layout|columns=3 2|gap=16px|
 <|part|class_name=card|
 <|Как меняется исход карточек|text|class_name=card-title|>
@@ -235,6 +230,11 @@ overview_page = """
 <|Какой вердикт получает карточка?|text|class_name=card-title|>
 <|chart|figure={fig_verdicts}|plot_config={PLOT_CONFIG}|height=380px|>
 |>
+|>
+
+<|part|class_name=card|
+<|Сколько карточек поступает каждый день|text|class_name=card-title|>
+<|chart|figure={fig_daily}|plot_config={PLOT_CONFIG}|height=340px|>
 |>
 """
 

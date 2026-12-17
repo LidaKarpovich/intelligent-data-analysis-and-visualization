@@ -20,7 +20,6 @@ HIGH_CRIT = ["Высокая", "Критическая"]
 AUC_DROP = 0.05         # AUC ниже приёмки больше чем на 0,05 — сигнал
 OVERCONF = 1.5          # модель завышает долю инцидентов в 1,5 раза и больше — сигнал
 CONFIDENT_MISS = 0.5    # больше половины пропусков далеко от порога — сигнал (сдвиг порога не поможет)
-TOP_SHARE = 0.2         # «верх очереди»: доля карточек, которую успевают разобрать первой
 
 TILES = {
     "results": [("r_top", "Инцидентов в верхних 20 % очереди"), ("r_found", "Найдено реальных инцидентов"),
@@ -65,7 +64,7 @@ def _short(s, n: int = 30) -> str:
 
 
 # ---------------------------------------------------------------- 1. Итоги
-def _top_share(d: pd.DataFrame, share: float = TOP_SHARE) -> float:
+def _top_share(d: pd.DataFrame, share: float = dd.TOP_SHARE) -> float:
     g = dd.gains(d, points=1001)
     return float(np.interp(share, g["x"], g["y"])) if len(g) else np.nan
 
