@@ -287,8 +287,8 @@ def fig_card_waterfall(slc: dict, tau: float) -> go.Figure:
     fig.update_xaxes(title_text="Логарифм шансов (log-odds · SHAP аддитивен в этой шкале)",
                      range=[lo - pad, hi + pad], showgrid=True, gridcolor=GRID, showline=True, linecolor=AXIS)
     fig.update_yaxes(showgrid=False, tickfont=dict(size=10 if len(labels) > 15 else 11, color=INK_2))
-    # Фиксированная высота 600px совпадает с контейнером 620px в dashboard.py — при N=5..20 ничего не обрезается
-    return base(fig, 600, legend=True, legend_y=1.03, margin=dict(l=8, r=42, t=46, b=46))
+    height = min(620, max(360, 100 + 44 * len(labels)))
+    return base(fig, height, legend=True, legend_y=1.03, margin=dict(l=8, r=42, t=46, b=46))
 
 
 def fig_card_balance(slc: dict) -> go.Figure:

@@ -21,6 +21,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+TOP_SHARE = 0.2
+
 BASE = Path(__file__).resolve().parent
 AGG = BASE / "data" / "agg"
 
