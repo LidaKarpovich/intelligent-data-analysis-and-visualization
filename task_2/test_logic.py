@@ -301,6 +301,24 @@ class ChartsAndTiles(unittest.TestCase):
         keys = {row[3] for row in report.CHARTS}
         self.assertEqual(keys, set(ch.WHY))
 
+    def test_miss_count_mode_scales_interval_and_baseline(self):
+        d = dd.apply_filters(self.store, self.f)
+        val = dd.apply_filters(self.store, self.f, part=dd.VAL)
+        mon = dd.monthly(pd.concat([val, d]))
+        fig = ch.fig_miss_monthly(mon, 0.05, mode="count")
+        self.assertEqual(fig.layout.yaxis.title.text, "Пропущено реальных инцидентов")
+        points = next(tr for tr in fig.data if tr.mode and "markers" in tr.mode and tr.x is not None and len(tr.x))
+        baseline = next(tr for tr in fig.data if tr.mode == "lines")
+        for i, row in mon.reset_index(drop=True).iterrows():
+            self.assertAlmostEqual(float(points.y[i]), float(row["fn"]))
+            self.assertAlmostEqual(float(points.error_y.array[i]), float(row["miss_hi"] - row["miss"]) * float(row["pos"]), places=5)
+            self.assertAlmostEqual(float(baseline.y[i]), 0.05 * float(row["pos"]), places=5)
+        other = ch.fig_miss_monthly(mon, 0.20, mode="count")
+        other_line = next(tr for tr in other.data if tr.mode == "lines")
+        self.assertAlmostEqual(float(other_line.y[0]), 0.20 * float(mon["pos"].iloc[0]), places=5)
+        rate = ch.fig_miss_monthly(mon, 0.05, mode="rate")
+        self.assertEqual(rate.layout.yaxis.title.text, "Доля пропущенных реальных инцидентов")
+
     def test_page_markup_uses_known_tiles(self):
         for page, tiles in kp.TILES.items():
             md = kp.markup(page)

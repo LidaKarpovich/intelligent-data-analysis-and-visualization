@@ -24,12 +24,12 @@ from plotly.subplots import make_subplots
 import dashboard_data as dd
 
 # ---------------------------------------------------------------- палитра
-INK, INK_2, MUTED = "#0b0b0b", "#52514e", "#898781"
-GRID, AXIS, SURFACE = "#e4e7ec", "#c5cad3", "#ffffff"
+INK, INK_2, MUTED = "#0b0b0b", "#344054", "#475467"
+GRID, AXIS, SURFACE = "#e4e7ec", "#98a2b3", "#ffffff"
 BLUE, ORANGE, MISS = "#2a78d6", "#eb6834", "#a3162b"
 BLUE_LIGHT = "#9ec5f4"
-GRAY, GRAY_LIGHT, BAND = "#98a2b3", "#d0d5dd", "#eef1f4"
-VAL_COLOR, OPER_COLOR = GRAY, BLUE
+GRAY, GRAY_LIGHT, BAND = "#667085", "#98a2b3", "#f8f9fb"
+VAL_COLOR, OPER_COLOR = "#475467", BLUE
 
 FONT = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"
 PLOT_CONFIG = {"displaylogo": False, "responsive": True, "displayModeBar": "hover",
@@ -341,9 +341,10 @@ def fig_segments(tbl: pd.DataFrame, metric: str) -> go.Figure:
     focus = MISS if is_miss else BLUE
     colors = [focus if s else (GRAY_LIGHT if b else GRAY) for s, b in zip(t["systematic"], t["better"])]
     what = "реальных инцидентов пропущено" if is_miss else "FP попали в приоритет"
+    base_label = "по всем подтверждённым инцидентам" if is_miss else "по всем ложным срабатываниям SIEM"
     fig = go.Figure()
     fig.add_vline(x=overall, line=dict(color=MUTED, width=1.5, dash="dash"),
-                  annotation_text=f"по всем карточкам: {dd.fmt_pct(overall)}", annotation_position="bottom right",
+                  annotation_text=f"{base_label}: {dd.fmt_pct(overall)}", annotation_position="bottom right",
                   annotation_font=dict(size=11, color=INK_2))
     fig.add_trace(go.Scatter(
         y=[_short(s, 44) for s in t["seg"]], x=t["rate"], mode="markers", showlegend=False,
@@ -351,15 +352,15 @@ def fig_segments(tbl: pd.DataFrame, metric: str) -> go.Figure:
                      color=AXIS, thickness=1.5, width=0),
         marker=dict(size=11, color=colors, line=dict(color=SURFACE, width=2)),
         customdata=np.c_[t["seg"], t[k_col], t["n"], t["lo"], t["hi"],
-                         np.where(t["systematic"], "выше доли по всем карточкам — систематически",
-                                  np.where(t["better"], "ниже доли по всем карточкам", "в пределах случайности"))],
+                         np.where(t["systematic"], f"выше доли {base_label} — систематически",
+                                  np.where(t["better"], f"ниже доли {base_label}", "в пределах случайности"))],
         hovertemplate=("%{customdata[0]}<br>%{customdata[1]} из %{customdata[2]} " + what +
                        " (%{x:.1%}; интервал %{customdata[3]:.1%} — %{customdata[4]:.1%})<br>%{customdata[5]}<extra></extra>")))
-    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="систематически выше доли по всем карточкам",
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=f"систематически выше: {base_label}",
                              marker=dict(size=10, color=focus)))
     fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="в пределах случайности",
                              marker=dict(size=10, color=GRAY)))
-    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="ниже доли по всем карточкам",
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=f"ниже: {base_label}",
                              marker=dict(size=10, color=GRAY_LIGHT)))
     hi = float(t["hi"].max())
     fig.update_xaxes(title_text=("Доля пропущенных среди реальных инцидентов среза" if is_miss
@@ -467,7 +468,7 @@ def fig_roc_pr(val: pd.DataFrame, oper: pd.DataFrame, thr: float, val_title: str
                                  marker=dict(size=11, color=color, line=dict(color=INK, width=1.5)),
                                  hovertemplate=(f"τ = {dd.fmt_num(thr, 4)}: recall {dd.fmt_pct(cm.recall)}, "
                                                 f"precision {dd.fmt_pct(cm.precision)}<extra></extra>")), row=r, col=2)
-        fig.update_xaxes(title_text="Доля ложных среди не-инцидентов (FPR)", range=[0, 1],
+        fig.update_xaxes(title_text="Доля ложных срабатываний SIEM, поднятых в приоритет", range=[0, 1],
                          tickformat=".0%", dtick=0.25, row=r, col=1)
         fig.update_yaxes(title_text="Доля найденных инцидентов (recall)", range=[0, 1.02],
                          tickformat=".0%", dtick=0.25, row=r, col=1)
@@ -508,7 +509,7 @@ def fig_calibration(val: pd.DataFrame, oper: pd.DataFrame) -> go.Figure:
                            "(%{customdata[1]:,} из %{customdata[0]:,} карточек)<extra></extra>")))
     fig.update_xaxes(title_text="Что выдаёт модель: средняя оценка в группе карточек", range=[0, top], **_pct_axis())
     fig.update_yaxes(title_text="Что оказалось: доля реальных инцидентов", range=[0, top], **_pct_axis())
-    return base(fig, 340, legend=True, margin=dict(l=8, r=16, t=36, b=8))
+    return base(fig, 280, legend=True, margin=dict(l=8, r=16, t=28, b=8))
 
 
 def fig_dumbbell(rows: list[tuple[str, float, float]]) -> go.Figure:
@@ -533,7 +534,7 @@ def fig_dumbbell(rows: list[tuple[str, float, float]]) -> go.Figure:
                              hovertemplate="%{y}<br>эксплуатация: %{x:.1%}<extra></extra>"))
     fig.update_xaxes(title_text="Доля", range=[0, 1.08], showgrid=True, gridcolor=GRID, showline=False, **_pct_axis(dtick=0.2))
     fig.update_yaxes(showgrid=False, tickfont=dict(size=12, color=INK_2))
-    return base(fig, 340, legend=True, margin=dict(l=8, r=24, t=36, b=8))
+    return base(fig, 280, legend=True, margin=dict(l=8, r=24, t=28, b=8))
 
 
 def fig_drift(mon: pd.DataFrame, sel: pd.Period | None = None) -> go.Figure:
@@ -571,4 +572,4 @@ def fig_drift(mon: pd.DataFrame, sel: pd.Period | None = None) -> go.Figure:
     for a in fig.layout.annotations[:3]:   # заголовки панелей — первые три аннотации make_subplots
         a.update(font=dict(size=12, color=INK_2), x=0, xanchor="left")
     fig.update_xaxes(showline=True, linecolor=AXIS)
-    return base(fig, 340, margin=dict(l=8, r=16, t=28, b=8))
+    return base(fig, 280, margin=dict(l=8, r=16, t=20, b=8))

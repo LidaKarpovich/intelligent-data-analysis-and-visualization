@@ -20,10 +20,10 @@ from scipy import stats
 import dashboard_data as dd
 
 # ---------------------------------------------------------------- палитра
-INK, INK_2, MUTED = "#0b0b0b", "#52514e", "#898781"
-GRID, AXIS, SURFACE = "#e4e7ec", "#c5cad3", "#ffffff"
+INK, INK_2, MUTED = "#0b0b0b", "#344054", "#475467"
+GRID, AXIS, SURFACE = "#e4e7ec", "#98a2b3", "#ffffff"
 BLUE, ORANGE, RED = "#2a78d6", "#eb6834", "#e34948"
-GRAY, GRAY_LIGHT = "#98a2b3", "#d0d5dd"
+GRAY, GRAY_LIGHT = "#667085", "#98a2b3"
 NEUTRAL_MID = "#eef1f4"
 
 CLASS_COLORS = {dd.CLS_REAL: ORANGE, dd.CLS_FP: BLUE, dd.CLS_NONE: GRAY, dd.CLS_OTHER: GRAY_LIGHT}
@@ -333,14 +333,11 @@ def fig_qq(counts: pd.Series, log: bool = False) -> tuple[go.Figure, float, int]
     fig.add_trace(go.Scatter(x=osm[idx], y=osr[idx], mode="markers", name="наблюдаемые квантили",
                              marker=dict(color=BLUE, size=6, opacity=0.6, line=dict(width=0)),
                              hovertemplate="теор. %{x:.2f} · факт %{y:.1f}<extra></extra>"))
-    fig.add_annotation(
-        x=0.01, y=0.98, xref="paper", yref="paper", xanchor="left", yanchor="top", showarrow=False,
-        text=_qq_note(raw, x, r2, log), font=dict(size=11, color=INK),
-        bgcolor="rgba(255,255,255,0.92)", borderpad=3,
-    )
     fig.update_xaxes(title_text="Теоретические квантили N(0, 1)", showgrid=True, gridcolor=GRID)
     fig.update_yaxes(title_text="ln(1 + карточек в час)" if log else "Карточек в час")
-    return base(fig, 340, legend=True, margin=dict(l=8, r=16, t=36, b=8)), r2, n
+    fig = base(fig, 340, legend=True, margin=dict(l=8, r=16, t=36, b=8))
+    fig._qq_note = _qq_note(raw, x, r2, log)
+    return fig, r2, n
 
 
 KDE_FEATURES = {

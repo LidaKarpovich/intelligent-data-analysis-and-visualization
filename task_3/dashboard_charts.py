@@ -18,12 +18,12 @@ import dashboard_data as dd
 from feature_registry import FEATURE_ORDER_73, REGISTRY
 
 # ---------------------------------------------------------------- палитра (идентична task_2)
-INK, INK_2, MUTED = "#0b0b0b", "#52514e", "#898781"
-GRID, AXIS, SURFACE = "#e4e7ec", "#c5cad3", "#ffffff"
+INK, INK_2, MUTED = "#0b0b0b", "#344054", "#475467"
+GRID, AXIS, SURFACE = "#e4e7ec", "#98a2b3", "#ffffff"
 BLUE, ORANGE, MISS = "#2a78d6", "#eb6834", "#a3162b"
 BLUE_LIGHT, ORANGE_LIGHT = "#9ec5f4", "#f7b599"
-GRAY, GRAY_LIGHT, BAND = "#98a2b3", "#d0d5dd", "#eef1f4"
-VAL_COLOR, OPER_COLOR = GRAY, BLUE
+GRAY, GRAY_LIGHT, BAND = "#667085", "#98a2b3", "#f8f9fb"
+VAL_COLOR, OPER_COLOR = "#475467", BLUE
 
 FONT = "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"
 PLOT_CONFIG = {
@@ -667,6 +667,20 @@ def _trim_outlier_tails(arr: np.ndarray, lo_q: float = 0.02, hi_q: float = 0.95)
     return core, left_n, right_n, lo_cut, hi_cut
 
 
+def fallback_histogram(cn_vis: pd.DataFrame, drop_endpoint: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """Столбцы запасной гистограммы: один столбец на бин, без повторного последнего узла."""
+    rows = cn_vis.sort_values("raw_value")
+    xs = rows["raw_value"].to_numpy(dtype=float)
+    ns = rows["bin_n"].to_numpy(dtype=float)
+    if drop_endpoint and len(xs) >= 2:
+        rights = xs[1:]
+        lefts, ns = xs[:-1], ns[:-1]
+        mids = 0.5 * (lefts + rights)
+        width = np.maximum(0.96 * (rights - lefts), 1e-9)
+        return mids, ns, width
+    return xs, ns, None
+
+
 def fig_ale_pdp_ice(
     store: dd.Store,
     source_col: str,
@@ -726,7 +740,12 @@ def fig_ale_pdp_ice(
             if hi - lo >= 3:
                 x_lo, x_hi = float(xs[lo]), float(xs[hi])
                 left_n = int(ns[:lo].sum())
-                right_n = int(ns[hi + 1 :].sum())
+                dropped = ns[hi + 1 :]
+                # Последний узел непрерывной сетки повторяет последний бин и в сумму хвоста не входит.
+                if len(dropped) and hi + len(dropped) == len(xs) - 1:
+                    right_n = int(dropped[:-1].sum())
+                else:
+                    right_n = int(dropped.sum())
                 keep = (cn["raw_value"] >= x_lo - 1e-9) & (cn["raw_value"] <= x_hi + 1e-9)
                 cn_vis = cn.loc[keep].reset_index(drop=True)
 
@@ -861,27 +880,13 @@ def fig_ale_pdp_ice(
                 hovertext=hovers, hoverinfo="text",
             ), row=2, col=1)
     else:
-        # Запасной вариант, если numeric_dist_sample.parquet ещё не сгенерирован:
-        # ширина столбца — почти весь шаг сетки, иначе Plotly рисует иголки.
-        xs = raw_vis
-        width = None
-        if len(xs) >= 2:
-            order = np.argsort(xs)
-            gaps = np.diff(xs[order])
-            gaps = np.where(gaps > 0, gaps, np.nan)
-            local = np.empty(len(xs))
-            for i, idx in enumerate(order):
-                left = gaps[i - 1] if i else gaps[0]
-                right = gaps[i] if i < len(gaps) else gaps[-1]
-                step = np.nanmin([left, right])
-                if not np.isfinite(step) or step <= 0:
-                    step = np.nanmax(gaps) if np.isfinite(np.nanmax(gaps)) else 1.0
-                local[idx] = 0.96 * step
-            width = local
+        # Запасной вариант: узлы сетки, последний узел непрерывного признака повторяет последний бин.
+        drop_endpoint = (not is_discrete) and len(cn_vis) >= 2 and float(cn_vis["raw_value"].max()) >= float(cn["raw_value"].max()) - 1e-9
+        mids, counts, width = fallback_histogram(cn_vis, drop_endpoint)
         fig.add_trace(go.Bar(
-            x=xs, y=cn_vis["bin_n"], width=width, showlegend=False,
+            x=mids, y=counts, width=width, showlegend=False,
             marker=dict(color="#5c8ec9", opacity=0.88, line=dict(color=BLUE, width=0.5)),
-            hovertemplate="Значение %{x:.4g}: %{y:,} карт.<extra></extra>",
+            hovertemplate="Интервал около %{x:.4g}: %{y:,} карт.<extra></extra>",
         ), row=2, col=1)
 
     # Явные подписи скрытых выбросов-хвостов
