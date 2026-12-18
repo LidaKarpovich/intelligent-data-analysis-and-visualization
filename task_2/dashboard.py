@@ -38,6 +38,8 @@ SEG_LOV = list(dd.SEGMENTS)
 seg_by = SEG_LOV[0]
 METRIC_LOV = list(dd.METRICS)
 seg_metric = METRIC_LOV[0]
+MISS_VIEW_LOV = ["Доли (%)", "Количество"]
+miss_view = MISS_VIEW_LOV[0]
 
 NAV = [("/results", "1 · Итоги"), ("/agreement", "2 · Согласие"), ("/misses", "3 · Пропуски"),
        ("/errors", "4 · Зоны ошибок"), ("/score", "5 · Уверенность"),
@@ -99,7 +101,9 @@ def compute_all(store: dd.Store, f: dd.Filters, ctl: dict) -> dict:
     out |= dict(fig_sankey=ch.fig_sankey(c), fig_agree=ch.fig_agreement_monthly(mon, sel))
     out |= kp.agreement(oper, c, cv, acc=acc)
     # 3 · Пропуски
-    out |= dict(fig_miss=ch.fig_miss_monthly(mon, tm, sel, ref_label=acc), fig_missed_rules=ch.fig_missed_rules(oper))
+    miss_mode = "count" if str(ctl.get("miss_view", "")).startswith("Кол") else "rate"
+    out |= dict(fig_miss=ch.fig_miss_monthly(mon, tm, sel, ref_label=acc, mode=miss_mode),
+                fig_missed_rules=ch.fig_missed_rules(oper))
     out |= kp.misses(oper, c, mon_oper, thr, tm, val, acc=acc)
     # 4 · Зоны ошибок
     out |= view_segments(oper, ctl["seg_by"], ctl["seg_metric"])
@@ -114,7 +118,7 @@ def compute_all(store: dd.Store, f: dd.Filters, ctl: dict) -> dict:
     return out
 
 
-_ctl0 = dict(seg_by=seg_by, seg_metric=seg_metric)
+_ctl0 = dict(seg_by=seg_by, seg_metric=seg_metric, miss_view=miss_view)
 globals().update(compute_all(STORE, dd.Filters(policy=policy), _ctl0))   # начальные значения для Taipy
 
 
@@ -149,14 +153,15 @@ def on_init(state):
 
 
 # ================================================================ разметка страниц
-def card(title: str, fig: str, height: int, controls: str = "") -> str:
+def card(title: str, fig: str, height: int, controls: str = "", note: str = "") -> str:
     """Карточка графика: вопрос-заголовок, при необходимости переключатели, сам график.
     Обоснование выбора графика — в REPORT.md, а не на листе."""
     n_ctl = controls.count("selector")
     cols = " ".join(["1"] + ["auto"] * n_ctl)
+    note_html = f"<|{note}|text|class_name=card-note|>\n" if note else ""
     head = (f"<|layout|columns={cols}|gap=12px|class_name=card-head|\n<|{title}|text|class_name=card-title|>\n\n{controls}\n|>"
             if controls else f"<|{title}|text|class_name=card-title|>")
-    return (f"<|part|class_name=card|\n{head}\n"
+    return (f"<|part|class_name=card|\n{head}\n{note_html}"
             f"<|chart|figure={{{fig}}}|plot_config={{PLOT_CONFIG}}|height={height}px|>\n|>")
 
 
@@ -213,7 +218,8 @@ agreement_page = "\n\n".join([
 misses_page = "\n\n".join([
     question("Сколько реальных инцидентов модель пропускает?"),
     kp.markup("misses"),
-    two(card("Доля пропущенных инцидентов по месяцам", "fig_miss", 400),
+    two(card("Пропущенные инциденты по месяцам", "fig_miss", 400, controls=(
+            "<|{miss_view}|selector|lov={MISS_VIEW_LOV}|dropdown|label=Показать|on_change=on_filter|>")),
         card("На каких правилах SIEM модель пропускает инциденты", "fig_missed_rules", 400),
         cols="3 2"),
 ])
@@ -221,7 +227,7 @@ misses_page = "\n\n".join([
 errors_page = "\n\n".join([
     question("Модель ошибается случайно или систематически? Где именно?"),
     kp.markup("errors"),
-    card("В каких срезах ошибок больше среднего", "fig_seg", 380, controls=(
+    card("В каких срезах ошибок больше, чем по всем карточкам", "fig_seg", 380, controls=(
         "<|{seg_by}|selector|lov={SEG_LOV}|dropdown|label=Срез|on_change=on_segments|>\n\n"
         "<|{seg_metric}|selector|lov={METRIC_LOV}|dropdown|label=Ошибка|on_change=on_segments|>")),
 ])
@@ -241,9 +247,10 @@ curves_page = "\n\n".join([
 shift_page = "\n\n".join([
     question("Не устарела ли модель после приёмки?"),
     kp.markup("shift"),
-    two(card("Если модель пишет «30 %», сколько на самом деле инцидентов", "fig_cal", 340),
+    two(card("Если модель выдаёт «30 %», сколько на самом деле инцидентов", "fig_cal", 340),
         card("Что изменилось между приёмкой и эксплуатацией", "fig_dumbbell", 340)),
-    card("Когда модель начала устаревать", "fig_drift", 340),
+    card("Когда модель начала устаревать", "fig_drift", 340,
+         note="Обогащение — то, что SIEM дописывает к событию. Здесь проверяются два поля: «Вендор из сием» и «Алерт». Доля — карточки, где заполнены оба."),
 ])
 
 pages = {"/": root_page, "results": results_page, "agreement": agreement_page, "misses": misses_page,

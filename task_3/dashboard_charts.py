@@ -553,7 +553,9 @@ def fig_group_violin(grp: dict, eid: int) -> go.Figure:
         marker=dict(size=12, symbol="star", color=MISS, line=dict(color=SURFACE, width=1.2)),
         hovertemplate="%{y}<br>Вклад выбранной карточки: %{x:+.3f}<extra></extra>",
     ))
-    fig.add_vline(x=0, line=dict(color=AXIS, width=1.2, dash="dash"))
+    fig.add_vline(x=0, line=dict(color=AXIS, width=1.2, dash="dash"),
+                  annotation_text="0 = нет вклада относительно базы модели",
+                  annotation_position="top right", annotation_font=dict(size=10, color=MUTED))
     fig.update_xaxes(title_text="Вклад SHAP (log-odds)", showgrid=True, gridcolor=GRID)
     fig.update_yaxes(showgrid=False, tickfont=dict(size=11, color=INK_2))
     return base(fig, 440, legend=True, margin=dict(l=8, r=16, t=38, b=8))
@@ -596,7 +598,9 @@ def fig_beeswarm(store: dd.Store, sample: str = "Эксплуатация", top_
         text=np.concatenate(hovers),
         hovertemplate="%{text}<br>SHAP: %{x:+.3f} log-odds<extra></extra>",
     ))
-    fig.add_vline(x=0, line=dict(color=AXIS, width=1.2, dash="dash"))
+    fig.add_vline(x=0, line=dict(color=AXIS, width=1.2, dash="dash"),
+                  annotation_text="0 = нет вклада относительно базы модели",
+                  annotation_position="top right", annotation_font=dict(size=10, color=MUTED))
     fig.update_yaxes(tickvals=list(range(len(labels))), ticktext=labels, showgrid=False, tickfont=dict(size=11, color=INK_2))
     fig.update_xaxes(title_text="Вклад признака в скор модели (SHAP, log-odds)", showgrid=True, gridcolor=GRID)
     return base(fig, 480, margin=dict(l=8, r=16, t=16, b=10))
@@ -702,6 +706,29 @@ def fig_ale_pdp_ice(
         cn_vis = cn.copy()
         core_vals = raw_sample
         x_lo, x_hi = float(cn_vis["raw_value"].min()), float(cn_vis["raw_value"].max())
+        # Квантильная сетка на линейной оси с тяжёлым хвостом сжимает столбцы в иголки у нуля.
+        # Оставляем плотный участок, где шаг сетки сопоставим с типичным, хвост подписываем.
+        if not is_discrete and len(cn) >= 8 and "bin_n" in cn.columns:
+            xs = cn["raw_value"].to_numpy(dtype=float)
+            ns = cn["bin_n"].to_numpy(dtype=float)
+            order = np.argsort(xs)
+            xs, ns = xs[order], ns[order]
+            gaps = np.diff(xs)
+            positive = gaps[gaps > 0]
+            typical = float(np.median(np.sort(positive)[: max(1, len(positive) // 2)])) if len(positive) else 1.0
+            typical = max(typical, 1e-9)
+            hi = len(xs) - 1
+            while hi > 0 and gaps[hi - 1] > 8 * typical:
+                hi -= 1
+            lo = 0
+            while lo < hi and gaps[lo] > 8 * typical:
+                lo += 1
+            if hi - lo >= 3:
+                x_lo, x_hi = float(xs[lo]), float(xs[hi])
+                left_n = int(ns[:lo].sum())
+                right_n = int(ns[hi + 1 :].sum())
+                keep = (cn["raw_value"] >= x_lo - 1e-9) & (cn["raw_value"] <= x_hi + 1e-9)
+                cn_vis = cn.loc[keep].reset_index(drop=True)
 
     raw_vis = cn_vis["raw_value"].to_numpy(dtype=float)
     vis_gids = set(cn_vis["grid_idx"].astype(int).tolist())
@@ -824,9 +851,9 @@ def fig_ale_pdp_ice(
                     font=dict(size=10, color=MUTED), bgcolor="rgba(255,255,255,0.88)",
                 )
         else:
-            cnt, edges = np.histogram(core_vals, bins=32, range=(x_lo, x_hi))
+            cnt, edges = np.histogram(core_vals, bins=14, range=(x_lo, x_hi))
             centers = 0.5 * (edges[:-1] + edges[1:])
-            width = (edges[1] - edges[0]) * 0.88
+            width = (edges[1] - edges[0]) * 0.96
             hovers = [f"Интервал [{_fmt_compact(edges[i])}; {_fmt_compact(edges[i + 1])}]: {dd.fmt_int(cnt[i])} карт." for i in range(len(cnt))]
             fig.add_trace(go.Bar(
                 x=centers, y=cnt, width=width, showlegend=False,
@@ -834,8 +861,28 @@ def fig_ale_pdp_ice(
                 hovertext=hovers, hoverinfo="text",
             ), row=2, col=1)
     else:
-        # Запасной вариант, если numeric_dist_sample.parquet ещё не сгенерирован
-        fig.add_trace(go.Bar(x=raw_vis, y=cn_vis["bin_n"], showlegend=False, marker=dict(color="#5c8ec9")), row=2, col=1)
+        # Запасной вариант, если numeric_dist_sample.parquet ещё не сгенерирован:
+        # ширина столбца — почти весь шаг сетки, иначе Plotly рисует иголки.
+        xs = raw_vis
+        width = None
+        if len(xs) >= 2:
+            order = np.argsort(xs)
+            gaps = np.diff(xs[order])
+            gaps = np.where(gaps > 0, gaps, np.nan)
+            local = np.empty(len(xs))
+            for i, idx in enumerate(order):
+                left = gaps[i - 1] if i else gaps[0]
+                right = gaps[i] if i < len(gaps) else gaps[-1]
+                step = np.nanmin([left, right])
+                if not np.isfinite(step) or step <= 0:
+                    step = np.nanmax(gaps) if np.isfinite(np.nanmax(gaps)) else 1.0
+                local[idx] = 0.96 * step
+            width = local
+        fig.add_trace(go.Bar(
+            x=xs, y=cn_vis["bin_n"], width=width, showlegend=False,
+            marker=dict(color="#5c8ec9", opacity=0.88, line=dict(color=BLUE, width=0.5)),
+            hovertemplate="Значение %{x:.4g}: %{y:,} карт.<extra></extra>",
+        ), row=2, col=1)
 
     # Явные подписи скрытых выбросов-хвостов
     tail_parts = []
@@ -910,7 +957,7 @@ def fig_cat_gpdp(store: dd.Store, cat_col: str) -> go.Figure:
     fig = go.Figure()
     base_o = float(oper["base_proba"].iloc[0])
     fig.add_vline(x=base_o, line=dict(color=MUTED, width=1.4, dash="dash"),
-                  annotation_text=f"среднее по потоку {dd.fmt_pct(base_o, 1)}",
+                  annotation_text=f"средняя оценка модели по карточкам потока {dd.fmt_pct(base_o, 1)}",
                   annotation_position="top right", annotation_font=dict(size=11, color=INK_2))
 
     for lv, vo, vv in zip(levels, oper["mean_proba"], val["mean_proba"]):
@@ -1129,7 +1176,7 @@ def fig_verify_wilson(
     # Пунктир среднего по потоку — ПОСЛЕ add_trace и с exclude_empty_subplots=False (теперь всегда виден!)
     fig.add_vline(
         x=base_rate, line=dict(color=INK_2, width=1.4, dash="dash"),
-        annotation_text=f"среднее {dd.fmt_pct(base_rate, 1)}",
+        annotation_text=f"доля инцидентов в потоке {dd.fmt_pct(base_rate, 1)}",
         annotation_position="top right", annotation_font=dict(size=10, color=INK_2),
         row=1, col=2, exclude_empty_subplots=False,
     )

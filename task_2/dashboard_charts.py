@@ -253,33 +253,56 @@ def fig_agreement_monthly(mon: pd.DataFrame, sel: pd.Period | None = None) -> go
 
 # ================================================================ 3. ПРОПУСКИ
 def fig_miss_monthly(mon: pd.DataFrame, target_miss: float, sel: pd.Period | None = None,
-                     ref_label: str = "на приёмке") -> go.Figure:
-    """Доля пропущенных реальных инцидентов по месяцам + 95 %-ный интервал + цель приёмки."""
+                     ref_label: str = "на приёмке", mode: str = "rate") -> go.Figure:
+    """Пропуски по месяцам: доли (по умолчанию) или абсолютные количества.
+
+    mode="rate" — доля, интервал Уилсона, горизонталь уровня приёмки.
+    mode="count" — число пропусков; усы = границы Уилсона × число реальных инцидентов месяца;
+    пунктир = доля приёмки × число реальных инцидентов этого месяца.
+    """
     if mon.empty:
         return empty()
+    counts = mode == "count"
     x = [str(m) for m in mon["month"]]
+    pos = mon["pos"].to_numpy(float)
+    fn = mon["fn"].to_numpy(float)
+    lo = mon["miss_lo"].to_numpy(float) * (pos if counts else 1.0)
+    hi = mon["miss_hi"].to_numpy(float) * (pos if counts else 1.0)
+    y = fn if counts else mon["miss"].to_numpy(float)
     over = mon["miss_lo"] > target_miss
     colors = [MISS if o else (VAL_COLOR if p == dd.VAL else OPER_COLOR) for o, p in zip(over, mon["part"])]
     fig = go.Figure()
-    fig.add_hline(y=target_miss, line=dict(color=MUTED, width=1.5, dash="dash"),
-                  annotation_text=f"{ref_label}: {dd.fmt_pct(target_miss)}",
-                  annotation_position="top right", annotation_font=dict(size=11, color=INK_2))
+    if counts:
+        expected = target_miss * pos
+        fig.add_trace(go.Scatter(
+            x=x, y=expected, mode="lines", name=f"{ref_label}: та же доля, в штуках",
+            line=dict(color=MUTED, width=1.5, dash="dash"),
+            hovertemplate="ожидаемо при доле приёмки: %{y:.1f} пропусков<extra></extra>"))
+    else:
+        fig.add_hline(y=target_miss, line=dict(color=MUTED, width=1.5, dash="dash"),
+                      annotation_text=f"{ref_label}: {dd.fmt_pct(target_miss)}",
+                      annotation_position="top right", annotation_font=dict(size=11, color=INK_2))
     fig.add_trace(go.Scatter(
-        x=x, y=mon["miss"], mode="markers+text", showlegend=False,
-        error_y=dict(type="data", symmetric=False, array=mon["miss_hi"] - mon["miss"],
-                     arrayminus=mon["miss"] - mon["miss_lo"], color=AXIS, thickness=1.5, width=6),
+        x=x, y=y, mode="markers+text", showlegend=False,
+        error_y=dict(type="data", symmetric=False,
+                     array=np.clip(hi - y, 0, None), arrayminus=np.clip(y - lo, 0, None),
+                     color=AXIS, thickness=1.5, width=6),
         marker=dict(size=11, color=colors, line=dict(color=SURFACE, width=2)),
-        text=[f"{dd.fmt_int(fn)} из {dd.fmt_int(p)}" for fn, p in zip(mon["fn"], mon["pos"])],
+        text=[f"{dd.fmt_int(a)} из {dd.fmt_int(b)}" for a, b in zip(fn, pos)],
         textposition="middle right", textfont=dict(size=11, color=INK_2), cliponaxis=False,
-        customdata=np.c_[[dd.month_label(m) for m in mon["month"]], mon["fn"], mon["pos"], mon["miss_lo"], mon["miss_hi"]],
-        hovertemplate=("%{customdata[0]}: пропущено %{customdata[1]} из %{customdata[2]} реальных инцидентов "
-                       "(%{y:.1%}; 95 %-ный интервал %{customdata[3]:.1%} — %{customdata[4]:.1%})<extra></extra>")))
+        customdata=np.c_[[dd.month_label(m) for m in mon["month"]], fn, pos, mon["miss"], mon["miss_lo"], mon["miss_hi"]],
+        hovertemplate=("%{customdata[0]}: пропущено %{customdata[1]:.0f} из %{customdata[2]:.0f} реальных инцидентов "
+                       "(%{customdata[3]:.1%}; 95 %-ный интервал %{customdata[4]:.1%} — %{customdata[5]:.1%})<extra></extra>")))
     for name, color in [("приёмка", VAL_COLOR), ("эксплуатация", OPER_COLOR), ("хуже приёмки даже с учётом интервала", MISS)]:
         fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=name, marker=dict(size=10, color=color)))
     _val_band(fig, mon, sel)
     _month_axis(fig, mon)
-    top = max(float(mon["miss_hi"].max()), target_miss) * 1.15
-    fig.update_yaxes(title_text="Доля пропущенных реальных инцидентов", range=[0, top], **_pct_axis())
+    if counts:
+        top = max(float(np.nanmax(hi)), float(np.nanmax(target_miss * pos)), float(np.nanmax(fn))) * 1.18
+        fig.update_yaxes(title_text="Пропущено реальных инцидентов", range=[0, top if top > 0 else 1], tickformat=",d")
+    else:
+        top = max(float(mon["miss_hi"].max()), target_miss) * 1.15
+        fig.update_yaxes(title_text="Доля пропущенных реальных инцидентов", range=[0, top], **_pct_axis())
     return base(fig, 380, legend=True, margin=dict(l=8, r=64, t=36, b=8))
 
 
@@ -304,7 +327,11 @@ def fig_missed_rules(d: pd.DataFrame, top: int = 10) -> go.Figure:
 
 # ================================================================ 4. ЗОНЫ ОШИБОК
 def fig_segments(tbl: pd.DataFrame, metric: str) -> go.Figure:
-    """Доля ошибок по уровням среза: точка = доля, усы = 95 %-ный интервал, вертикаль = среднее по срезу."""
+    """Доля ошибок по уровням среза: точка = доля, усы = 95 %-ный интервал.
+
+    Вертикаль — доля ошибок по всем карточкам базы (все реальные инциденты или все FP),
+    не среднее точек на графике.
+    """
     if tbl is None or tbl.empty:
         return empty("Недостаточно карточек для сравнения срезов")
     t = tbl.iloc[::-1]
@@ -316,7 +343,7 @@ def fig_segments(tbl: pd.DataFrame, metric: str) -> go.Figure:
     what = "реальных инцидентов пропущено" if is_miss else "FP попали в приоритет"
     fig = go.Figure()
     fig.add_vline(x=overall, line=dict(color=MUTED, width=1.5, dash="dash"),
-                  annotation_text=f"в среднем {dd.fmt_pct(overall)}", annotation_position="bottom right",
+                  annotation_text=f"по всем карточкам: {dd.fmt_pct(overall)}", annotation_position="bottom right",
                   annotation_font=dict(size=11, color=INK_2))
     fig.add_trace(go.Scatter(
         y=[_short(s, 44) for s in t["seg"]], x=t["rate"], mode="markers", showlegend=False,
@@ -324,15 +351,15 @@ def fig_segments(tbl: pd.DataFrame, metric: str) -> go.Figure:
                      color=AXIS, thickness=1.5, width=0),
         marker=dict(size=11, color=colors, line=dict(color=SURFACE, width=2)),
         customdata=np.c_[t["seg"], t[k_col], t["n"], t["lo"], t["hi"],
-                         np.where(t["systematic"], "выше среднего — систематически",
-                                  np.where(t["better"], "ниже среднего", "в пределах случайности"))],
+                         np.where(t["systematic"], "выше доли по всем карточкам — систематически",
+                                  np.where(t["better"], "ниже доли по всем карточкам", "в пределах случайности"))],
         hovertemplate=("%{customdata[0]}<br>%{customdata[1]} из %{customdata[2]} " + what +
                        " (%{x:.1%}; интервал %{customdata[3]:.1%} — %{customdata[4]:.1%})<br>%{customdata[5]}<extra></extra>")))
-    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="систематически выше среднего",
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="систематически выше доли по всем карточкам",
                              marker=dict(size=10, color=focus)))
     fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="в пределах случайности",
                              marker=dict(size=10, color=GRAY)))
-    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="ниже среднего",
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="ниже доли по всем карточкам",
                              marker=dict(size=10, color=GRAY_LIGHT)))
     hi = float(t["hi"].max())
     fig.update_xaxes(title_text=("Доля пропущенных среди реальных инцидентов среза" if is_miss
@@ -386,9 +413,9 @@ def fig_score_hist(d: pd.DataFrame, thr: float) -> go.Figure:
     fig.update_xaxes(tickvals=np.log10(tv), ticktext=[_pct_small(v) for v in tv], row=3, col=1,
                      title_text="Оценка модели: вероятность реального инцидента (логарифмическая шкала)")
     fig.update_xaxes(range=[lo, 0], showline=True, linecolor=AXIS)
-    fig.update_yaxes(title_text="FP", tickformat=",d", row=1, col=1)
-    fig.update_yaxes(title_text="Найдены", tickformat=",d", row=2, col=1)
-    fig.update_yaxes(title_text="Пропущены", tickformat=",d", row=3, col=1)
+    fig.update_yaxes(title_text="Карточек: FP", tickformat=",d", row=1, col=1)
+    fig.update_yaxes(title_text="Карточек: найдены", tickformat=",d", row=2, col=1)
+    fig.update_yaxes(title_text="Карточек: пропущены", tickformat=",d", row=3, col=1)
     return base(fig, 480, legend=True, barmode="overlay", margin=dict(l=8, r=16, t=36, b=8))
 
 
@@ -403,8 +430,10 @@ def fig_roc_pr(val: pd.DataFrame, oper: pd.DataFrame, thr: float, val_title: str
         return empty()
     titles = []
     for (d, name, _), c in zip(rows, cur):
-        titles += ([f"{name} · ROC, AUC {dd.fmt_num(c['auc'], 3)}", f"{name} · PR, PR-AUC {dd.fmt_num(c['ap'], 3)}"]
-                   if c else [f"{name} · нет данных", ""])
+        titles += ([
+            f"{name} · ROC, площадь под кривой (AUC) {dd.fmt_num(c['auc'], 3)}",
+            f"{name} · точность–полнота, площадь PR (PR-AUC) {dd.fmt_num(c['ap'], 3)}",
+        ] if c else [f"{name} · нет данных", ""])
     fig = make_subplots(rows=2, cols=2, subplot_titles=titles, horizontal_spacing=0.1, vertical_spacing=0.16)
     for r, ((d, name, color), c) in enumerate(zip(rows, cur), start=1):
         if c is None:
@@ -438,11 +467,14 @@ def fig_roc_pr(val: pd.DataFrame, oper: pd.DataFrame, thr: float, val_title: str
                                  marker=dict(size=11, color=color, line=dict(color=INK, width=1.5)),
                                  hovertemplate=(f"τ = {dd.fmt_num(thr, 4)}: recall {dd.fmt_pct(cm.recall)}, "
                                                 f"precision {dd.fmt_pct(cm.precision)}<extra></extra>")), row=r, col=2)
-        fig.update_xaxes(title_text="Доля ложных срабатываний (FPR)" if r == 2 else None, range=[0, 1],
+        fig.update_xaxes(title_text="Доля ложных среди не-инцидентов (FPR)", range=[0, 1],
                          tickformat=".0%", dtick=0.25, row=r, col=1)
-        fig.update_yaxes(title_text="Recall", range=[0, 1.02], tickformat=".0%", dtick=0.25, row=r, col=1)
-        fig.update_xaxes(title_text="Recall" if r == 2 else None, range=[0, 1], tickformat=".0%", dtick=0.25, row=r, col=2)
-        fig.update_yaxes(title_text="Precision", range=[0, 1.02], tickformat=".0%", dtick=0.25, row=r, col=2)
+        fig.update_yaxes(title_text="Доля найденных инцидентов (recall)", range=[0, 1.02],
+                         tickformat=".0%", dtick=0.25, row=r, col=1)
+        fig.update_xaxes(title_text="Доля найденных (recall)", range=[0, 1],
+                         tickformat=".0%", dtick=0.25, row=r, col=2)
+        fig.update_yaxes(title_text="Точность среди поднятых (precision)", range=[0, 1.02],
+                         tickformat=".0%", dtick=0.25, row=r, col=2)
     for a in fig.layout.annotations:                # заголовки панелей — по левому краю своей панели
         if a.text in titles and a.text:
             a.update(font=dict(size=12, color=INK_2), x=a.x - 0.225, xanchor="left")
@@ -472,9 +504,9 @@ def fig_calibration(val: pd.DataFrame, oper: pd.DataFrame) -> go.Figure:
             error_y=dict(type="data", symmetric=False, array=t["hi"] - t["actual"], arrayminus=t["actual"] - t["lo"],
                          color=_rgba(color, 0.6), thickness=1.2, width=0),
             customdata=np.c_[t["n"], t["k"]],
-            hovertemplate=(name + ": модель в среднем пишет %{x:.1%}, на деле инцидентов %{y:.1%} "
+            hovertemplate=(name + ": модель в среднем выдаёт %{x:.1%}, на деле инцидентов %{y:.1%} "
                            "(%{customdata[1]:,} из %{customdata[0]:,} карточек)<extra></extra>")))
-    fig.update_xaxes(title_text="Что пишет модель: средняя оценка в группе карточек", range=[0, top], **_pct_axis())
+    fig.update_xaxes(title_text="Что выдаёт модель: средняя оценка в группе карточек", range=[0, top], **_pct_axis())
     fig.update_yaxes(title_text="Что оказалось: доля реальных инцидентов", range=[0, top], **_pct_axis())
     return base(fig, 340, legend=True, margin=dict(l=8, r=16, t=36, b=8))
 
@@ -499,7 +531,7 @@ def fig_dumbbell(rows: list[tuple[str, float, float]]) -> go.Figure:
                              textposition=["middle right" if b >= a else "middle left" for a, b in zip(v, o)],
                              textfont=dict(size=11, color=INK), cliponaxis=False,
                              hovertemplate="%{y}<br>эксплуатация: %{x:.1%}<extra></extra>"))
-    fig.update_xaxes(range=[0, 1.08], showgrid=True, gridcolor=GRID, showline=False, **_pct_axis(dtick=0.2))
+    fig.update_xaxes(title_text="Доля", range=[0, 1.08], showgrid=True, gridcolor=GRID, showline=False, **_pct_axis(dtick=0.2))
     fig.update_yaxes(showgrid=False, tickfont=dict(size=12, color=INK_2))
     return base(fig, 340, legend=True, margin=dict(l=8, r=24, t=36, b=8))
 
@@ -526,7 +558,7 @@ def fig_drift(mon: pd.DataFrame, sel: pd.Period | None = None) -> go.Figure:
             fig.update_yaxes(range=rng, tickformat=".0%", nticks=4, row=i, col=1)
         elif col == "auc":
             fig.add_hline(y=0.5, line=dict(color=GRAY_LIGHT, width=1, dash="dot"), row=i, col=1,
-                          annotation_text="0,5", annotation_position="bottom right",
+                          annotation_text="0,5 — случайное угадывание", annotation_position="bottom right",
                           annotation_font=dict(size=10, color=MUTED))
             fig.update_yaxes(range=rng, tickformat=".1f", row=i, col=1)
         else:
@@ -534,6 +566,8 @@ def fig_drift(mon: pd.DataFrame, sel: pd.Period | None = None) -> go.Figure:
             fig.update_yaxes(range=[0, top], tickformat=".0%", nticks=4, row=i, col=1)
         _val_band(fig, mon, sel, label=(i == 1), row=i, col=1)
         _month_axis(fig, mon, row=i, col=1, show_labels=(i == 3))
+        if i == 3:
+            fig.update_xaxes(title_text="Месяц", row=i, col=1)
     for a in fig.layout.annotations[:3]:   # заголовки панелей — первые три аннотации make_subplots
         a.update(font=dict(size=12, color=INK_2), x=0, xanchor="left")
     fig.update_xaxes(showline=True, linecolor=AXIS)

@@ -479,6 +479,9 @@ similar_page = "\n\n".join([
             "<|{map_color}|selector|lov={COLOR_LOV}|dropdown|label=Окраска ячеек|on_change=on_similar_ctl|>"
         ),
         n_ctl=2,
+        note=("Кластеры — MiniBatchKMeans, 12 групп, random_state=42. "
+              "В пространстве SHAP группировка идёт по 73 вкладам, на карту их проецирует PCA. "
+              "В пространстве признаков — по 20 компонентам TruncatedSVD после MaxAbsScaler; на карте видны первые две."),
     ),
 ])
 
@@ -516,6 +519,9 @@ shape_page = "\n\n".join([
         card(
             "Как числовое поле меняет оценку?",
             "fig_ale", 480,
+            note=("SHAP здесь не рисуется. ALE, PDP и ICE показывают, как меняется оценка модели по потоку, "
+                  "когда поле принимает разные значения. SHAP отвечает на другой вопрос: какой вклад это поле "
+                  "дало одной карточке в шкале логарифма шансов."),
             controls=(
                 "<|{num_feat_lbl}|selector|lov={NUM_LOV}|dropdown|label=Числовой признак|on_change=on_global_ctl|>\n\n"
                 "<|{curve_period}|selector|lov={SAMPLE_LOV}|dropdown|label=Период|on_change=on_global_ctl|>\n\n"

@@ -275,9 +275,12 @@ def flows(d: pd.DataFrame, prev: pd.DataFrame, cur: pd.DataFrame, n_days: int, t
         g = d.groupby("rule").agg(n=("cls", "size"), real=("cls", lambda s: (s == dd.CLS_REAL).mean()))
         g = g[g["n"] >= 30].sort_values("n", ascending=False).head(20)
         zero = g[g["real"] < 0.01]
-        out.update(_tile("fl_tune", dd.fmt_int(len(zero)),
-                         f"{dd.fmt_int(zero['n'].sum())} карточек — кандидаты на тюнинг" if len(zero)
-                         else "у всех есть подтверждённые инциденты", alert=len(zero) > 0))
+        scope = f"из {dd.fmt_int(len(g))} самых частых (≥ 30 карточек)"
+        if len(zero):
+            note = f"{scope}, доля реальных < 1 % · {dd.fmt_int(int(zero['n'].sum()))} карточек"
+        else:
+            note = f"{scope}: у всех доля реальных ≥ 1 %"
+        out.update(_tile("fl_tune", dd.fmt_int(len(zero)), note, alert=len(zero) > 0))
     else:
         out.update(_tile("fl_tune", DASH))
 

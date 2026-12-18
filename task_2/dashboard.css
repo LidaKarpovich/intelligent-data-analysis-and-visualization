@@ -91,8 +91,20 @@ body, main {
   color: var(--ink);
   letter-spacing: -0.01em;
 }
-.kpi-value-text { font-size: 20px; line-height: 1.25; }   /* в плитке название, а не число */
-.kpi-note { display: block; font-size: 12px; color: var(--muted); }
+.kpi-value-text {
+  font-size: 20px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.kpi-note { display: block; font-size: 12px; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+.card-note {
+  display: block;
+  margin: 4px 0 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
 
 /* ---------- карточки графиков ---------- */
 .card {
