@@ -100,6 +100,20 @@ class TestTopNAdditivity(unittest.TestCase):
             self.assertLessEqual(slc["coverage"], 1.0)
 
 
+class TestFallbackHistogram(unittest.TestCase):
+    def test_last_node_is_not_counted_twice(self):
+        cn = pd.DataFrame({
+            "raw_value": [0.0, 1.0, 2.0, 3.0],
+            "bin_n": [10, 20, 30, 30],
+            "is_discrete": [False, False, False, False],
+        })
+        mids, counts, width = ch.fallback_histogram(cn, drop_endpoint=True)
+        self.assertEqual(list(counts), [10, 20, 30])
+        self.assertEqual(len(mids), 3)
+        self.assertEqual(int(counts.sum()), 60)
+        self.assertTrue(np.all(width > 0))
+
+
 class TestStatsAndHexbin(unittest.TestCase):
     def test_wilson_bounds(self):
         lo, hi = dd.wilson(9, 10)

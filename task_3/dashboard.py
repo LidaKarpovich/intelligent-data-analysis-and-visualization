@@ -17,6 +17,8 @@ from __future__ import annotations
 import numpy as np
 from taipy.gui import Gui, navigate
 
+from chart_sync import ChartSyncLibrary
+
 import dashboard_charts as ch
 import dashboard_data as dd
 import dashboard_kpis as kp
@@ -36,6 +38,9 @@ NAV = [
     ("/drift", "7 · Дрейф"),
     ("/cases", "8 · Проверка"),
 ]
+PAGE_NAV = [label for _, label in NAV]
+page_nav = PAGE_NAV[0]
+map_note = "Кластеры: MiniBatchKMeans, 12 групп. Сейчас PCA по 73 вкладам SHAP."
 
 OUTCOME_LOV = ["Все (8)", "FN", "FP", "TP", "TN"]
 PRESET_LOV = list(dd.PRESETS.keys())
@@ -144,6 +149,14 @@ def view_card(store: dd.Store, eid: int, tau: float, n_top: int, detail: str) ->
     )
 
 
+def projection_note(space: str) -> str:
+    if "t-SNE" in space:
+        return "Кластеры: MiniBatchKMeans, 12 групп. Сейчас t-SNE по вкладам SHAP, только для глаза."
+    if "SVD" in space:
+        return "Кластеры: MiniBatchKMeans, 12 групп. Сейчас SVD по 20 компонентам признаков."
+    return "Кластеры: MiniBatchKMeans, 12 групп. Сейчас PCA по 73 вкладам SHAP."
+
+
 def view_similar(store: dd.Store, eid: int, space: str, color: str, grp_mode: str, tau: float) -> dict:
     grp = dd.similar_group_shap(store, eid, grp_mode)
     return (
@@ -152,6 +165,7 @@ def view_similar(store: dd.Store, eid: int, space: str, color: str, grp_mode: st
             fig_hexmap=ch.fig_sim_hexmap(store, eid, space, color, tau, show_neighbors=True),
             fig_violin=ch.fig_group_violin(grp, eid),
             tbl_neighbors=dd.neighbors_table(store, eid, space, tau),
+            map_note=projection_note(space),
         )
     )
 
@@ -192,7 +206,8 @@ def view_cases(store: dd.Store, case_name: str, period: str, tau: float,
                scale_mode: str = VERIF_SCALE_LOV[0], ci_mode: str = VERIF_CI_LOV[0]) -> dict:
     info = dd.CURATED_CASES[case_name]
     eid = int(info["EntityId"])
-    txt = f"{info['verdict_tag']} — {info['why_case']} Рекомендация: {info['action']}."
+    why = str(info["why_case"]).split(".")[0].strip()
+    txt = f"{info['verdict_tag']}. {why}. {info['action']}."
     return (
         kp.page_cases(store, eid, period, tau)
         | dict(
@@ -377,6 +392,19 @@ def on_reset(state, *args):
     _refresh_card_and_similar(state, dd.DEFAULT_TAU)
 
 
+def on_page_nav(state, var_name=None, value=None):
+    label = value or state.page_nav
+    route = next((path.strip("/") for path, name in NAV if name == label), "card")
+    navigate(state, route)
+
+
+def on_navigate(state, page_name):
+    label = next((name for path, name in NAV if path.strip("/") == page_name), None)
+    if label:
+        state.page_nav = label
+    return page_name
+
+
 def on_init(state):
     navigate(state, "card")
 
@@ -427,6 +455,9 @@ root_page = """
 |>
 <|navbar|lov={NAV}|class_name=nav|>
 |>
+<|part|class_name=nav-select|
+<|{page_nav}|selector|lov={PAGE_NAV}|dropdown|label=Страница|on_change=on_page_nav|>
+|>
 
 <|layout|columns=1 2 2 2 auto|gap=12px|class_name=filters|
 <|{outcome_flt}|selector|lov={OUTCOME_LOV}|dropdown|label=Фильтр исхода|on_change=on_outcome_filter|>
@@ -464,21 +495,22 @@ card_page = "\n\n".join([
         n_ctl=2,
         note="Вклад объясняет оценку модели, не причину инцидента.",
     ),
-    card("Сколько аргументов за инцидент и сколько за ложное?", "fig_card_bal", 180),
-    table_card("Поля карточки и их вклады", "tbl_card_fields", page_size=8),
+    card("Сколько аргументов за инцидент и сколько за ложное?", "fig_card_bal", 210),
+    table_card("Поля карточки и их вклады", "tbl_card_fields", page_size=6),
 ])
 
 similar_page = "\n\n".join([
     question("Где эта карточка среди всего потока?"),
     kp.markup("similar"),
     card(
-        "Где эта карточка среди всего потока?",
-        "fig_hexmap", 500,
+        "Карта потока",
+        "fig_hexmap", 520,
         controls=(
             "<|{map_space}|selector|lov={SPACE_LOV}|dropdown|label=Пространство проекции|on_change=on_similar_ctl|>\n\n"
             "<|{map_color}|selector|lov={COLOR_LOV}|dropdown|label=Окраска ячеек|on_change=on_similar_ctl|>"
         ),
         n_ctl=2,
+        note="{map_note}",
     ),
 ])
 
@@ -486,8 +518,8 @@ neighbors_page = "\n\n".join([
     question("Как вклады у похожих карточек?"),
     two(
         card(
-            "Как вклады у похожих карточек?",
-            "fig_violin", 420,
+            "Вклады в группе сравнения",
+            "fig_violin", 440,
             controls="<|{group_mode}|selector|lov={GROUP_LOV}|dropdown|label=Группа сравнения|on_change=on_similar_ctl|>",
             n_ctl=1,
         ),
@@ -502,7 +534,7 @@ signals_page = "\n\n".join([
     two(
         card(
             "Куда толкает поле: к инциденту или к ложному?",
-            "fig_beeswarm", 440,
+            "fig_beeswarm", 480,
             controls="<|{bw_sample}|selector|lov={SAMPLE_LOV}|dropdown|label=Выборка|on_change=on_global_ctl|>",
             n_ctl=1,
         ),
@@ -515,7 +547,8 @@ shape_page = "\n\n".join([
     two(
         card(
             "Как числовое поле меняет оценку?",
-            "fig_ale", 480,
+            "fig_ale", 500,
+            note="SHAP сюда не входит: он объясняет одну карточку, а не форму оценки по потоку.",
             controls=(
                 "<|{num_feat_lbl}|selector|lov={NUM_LOV}|dropdown|label=Числовой признак|on_change=on_global_ctl|>\n\n"
                 "<|{curve_period}|selector|lov={SAMPLE_LOV}|dropdown|label=Период|on_change=on_global_ctl|>\n\n"
@@ -529,7 +562,7 @@ shape_page = "\n\n".join([
         ),
         card(
             "Как уровень категории меняет оценку?",
-            "fig_gpdp", 480,
+            "fig_gpdp", 500,
             controls="<|{cat_feat_lbl}|selector|lov={CAT_LOV}|dropdown|label=Категориальное поле|on_change=on_global_ctl|>",
             n_ctl=1,
         ),
@@ -539,7 +572,7 @@ shape_page = "\n\n".join([
 corr_page = "\n\n".join([
     question("Почему для связанных полей не хватает одного PDP?"),
     kp.markup("corr"),
-    card("Какие числовые поля связаны между собой?", "fig_corr_hm", 460),
+    card("Какие числовые поля связаны между собой?", "fig_corr_hm", 680),
 ])
 
 drift_page = "\n\n".join([
@@ -584,15 +617,15 @@ cases_page = "\n\n".join([
 """,
     kp.markup("cases"),
     card(
-        "Совпадает ли вклад с долей инцидентов рядом?",
-        "fig_verify", 460,
+        "Согласуется ли вклад SHAP с долей инцидентов в сопоставимой группе?",
+        "fig_verify", 640,
         controls=(
             "<|{verif_scale}|selector|lov={VERIF_SCALE_LOV}|dropdown|label=Масштаб оси долей|on_change=on_case_ctl|>\n\n"
             "<|{verif_ci_mode}|selector|lov={VERIF_CI_LOV}|dropdown|label=Доверительные интервалы|on_change=on_case_ctl|>"
         ),
         n_ctl=2,
     ),
-    table_card("Топ-12 признаков кейса", "tbl_verify", page_size=12),
+    table_card("Топ-12 признаков кейса", "tbl_verify", page_size=8),
 ])
 
 pages = {
@@ -610,7 +643,7 @@ pages = {
 stylekit = {
     "color_primary": "#2a78d6",
     "color_secondary": "#52514e",
-    "color_background_light": "#eef1f4",
+    "color_background_light": "#f8f9fb",
     "color_paper_light": "#ffffff",
     "font_family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
     "border_radius": 10,
@@ -619,6 +652,7 @@ stylekit = {
 }
 
 gui = Gui(pages=pages, css_file="dashboard.css")
+gui.add_library(ChartSyncLibrary())
 
 if __name__ == "__main__":
     gui.run(

@@ -47,9 +47,9 @@
 | `course_model.py` | обёртка модели курса: совместимость pandas 2 / sklearn 1.8+, быстрый `pred_contrib` TreeSHAP и сверки § 4 |
 | `prepare.py` | офлайн-расчёт SHAP, Ablation, ALE/PDP/ICE, group-PDP, PSI-дрейфа, Hexbin-карт, 20-NN и ДИ Уилсона → `data/agg/` |
 | `dashboard_data.py` | единая загрузка `data/agg/` при старте, пересчёт при сдвиге τ, срез `Top-N`, таблицы карточки и верификации |
-| `dashboard_kpis.py` | KPI-плитки всех 5 страниц и пороги тревожных сигналов (`kpi-alert`) |
+| `dashboard_kpis.py` | KPI-плитки всех 8 страниц и пороги тревожных сигналов (`kpi-alert`) |
 | `dashboard_charts.py` | Plotly-фигуры (палитра `task_1`/`task_2`) и словари обоснований `WHY` / `WHY_ALT` |
-| `dashboard.py` | приложение Taipy: 5 страниц, шапка с ручкой порога, обработчики состояния (порт `5004`) |
+| `dashboard.py` | приложение Taipy: 8 страниц, шапка с ручкой порога, обработчики состояния (порт `5004`) |
 | `dashboard.css` | стили (общий визуальный язык с `task_1` и `task_2`) |
 | `report.py` | автогенератор [`REPORT.md`](REPORT.md) и записки [`NOTE_3.7.md`](NOTE_3.7.md) |
 | `test_logic.py` | синтетические проверки без запуска Taipy (реестр, аддитивность `Top-N`, сдвиг τ, ДИ Уилсона, PSI, Hexbin) |

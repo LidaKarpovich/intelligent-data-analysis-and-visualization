@@ -316,7 +316,7 @@ class ReviewTest(unittest.TestCase):
         eda = kp.eda(frame, hourly)
         flows = kp.flows(frame, frame.iloc[:10], frame.iloc[10:], 28, pd.DataFrame(columns=["src"]))
         values = {"overview": overview, "composition": overview, "rules": kp.compare(frame),
-                  "wait": eda, "shape": eda, "flow": flows, "search": flows}
+                  "wait": eda, "shape": eda, "flow": flows, "search": flows, "addresses": flows}
         for page, got in values.items():
             bound = set(re.findall(r"\{(\w+)\}", kp.markup(page)))
             self.assertTrue(bound, page)

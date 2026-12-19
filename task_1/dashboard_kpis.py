@@ -32,7 +32,6 @@ TILES = {
         ("cp_top", "Топ-10 правил SIEM"),
         ("cp_noise", "Правил-«шумов» в топ-10"),
         ("cp_irp", "Самая «шумная» категория IRP"),
-        ("cp_peak", "Пик нагрузки"),
     ],
     "wait": [
         ("ed_day", "Ждут взятия дольше суток"),
@@ -41,13 +40,16 @@ TILES = {
     ],
     "shape": [
         ("ed_sigma", "Часов выше «среднее + 3σ»"),
+        ("cp_peak", "Пик нагрузки"),
     ],
     "flow": [
         ("fl_delta", "Изменение потока"),
         ("fl_main", "Главный вклад в изменение"),
     ],
     "search": [
-        ("fl_tune", "Правил без инцидентов в топ-20"),
+        ("fl_tune", "Правил с долей инцидентов менее 1% в топ-20"),
+    ],
+    "addresses": [
         ("fl_ext", "Внешних адресов в топ-20 src"),
     ],
 }
@@ -205,15 +207,20 @@ def compare(d: pd.DataFrame) -> dict:
     else:
         out.update(_tile("cp_irp", DASH, "мало категорий с ≥ 100 карточками"))
 
-    t = pd.crosstab(d["dow"], d["hour"])
-    i, j = np.unravel_index(np.argmax(t.values), t.shape)
-    night = d["hour"].between(0, 5).mean()
-    out.update(_tile("cp_peak", f"{dd.WEEKDAYS[t.index[i]]}, {t.columns[j]:02d}:00",
-                     f"ночью (00–06) — {dd.fmt_pct(night, 0)} карточек"))
     return out
 
 
 # ================================================================ Распределения
+def _peak_tile(d: pd.DataFrame) -> dict:
+    if d.empty:
+        return _tile("cp_peak", DASH)
+    t = pd.crosstab(d["dow"], d["hour"])
+    i, j = np.unravel_index(np.argmax(t.values), t.shape)
+    night = d["hour"].between(0, 5).mean()
+    return _tile("cp_peak", f"{dd.WEEKDAYS[t.index[i]]}, {t.columns[j]:02d}:00",
+                 f"ночью (00–06) — {dd.fmt_pct(night, 0)} карточек")
+
+
 def eda(d: pd.DataFrame, hourly: pd.Series | None = None) -> dict:
     if d.empty:
         return empty("wait") | empty("shape")
@@ -246,6 +253,7 @@ def eda(d: pd.DataFrame, hourly: pd.Series | None = None) -> dict:
                          f"медианы: L1 {dd.fmt_minutes(med['L1'])}, L2 {dd.fmt_minutes(med['L2'])}", alert=r >= 10))
     else:
         out.update(_tile("ed_l2", DASH, "мало карточек L1 или L2"))
+    out.update(_peak_tile(d))
     return out
 
 
@@ -275,9 +283,12 @@ def flows(d: pd.DataFrame, prev: pd.DataFrame, cur: pd.DataFrame, n_days: int, t
         g = d.groupby("rule").agg(n=("cls", "size"), real=("cls", lambda s: (s == dd.CLS_REAL).mean()))
         g = g[g["n"] >= 30].sort_values("n", ascending=False).head(20)
         zero = g[g["real"] < 0.01]
-        out.update(_tile("fl_tune", dd.fmt_int(len(zero)),
-                         f"{dd.fmt_int(zero['n'].sum())} карточек — кандидаты на тюнинг" if len(zero)
-                         else "у всех есть подтверждённые инциденты", alert=len(zero) > 0))
+        scope = f"из {dd.fmt_int(len(g))} самых частых (≥ 30 карточек)"
+        if len(zero):
+            note = f"{scope}, доля реальных < 1 % · {dd.fmt_int(int(zero['n'].sum()))} карточек"
+        else:
+            note = f"{scope}: у всех доля реальных ≥ 1 %"
+        out.update(_tile("fl_tune", dd.fmt_int(len(zero)), note, alert=len(zero) > 0))
     else:
         out.update(_tile("fl_tune", DASH))
 
