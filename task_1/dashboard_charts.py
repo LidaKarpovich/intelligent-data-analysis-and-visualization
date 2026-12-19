@@ -20,11 +20,11 @@ from scipy import stats
 import dashboard_data as dd
 
 # ---------------------------------------------------------------- палитра
-INK, INK_2, MUTED = "#0b0b0b", "#52514e", "#898781"
-GRID, AXIS, SURFACE = "#e8e7e1", "#c3c2b7", "#ffffff"
+INK, INK_2, MUTED = "#0b0b0b", "#344054", "#475467"
+GRID, AXIS, SURFACE = "#e4e7ec", "#98a2b3", "#ffffff"
 BLUE, ORANGE, RED = "#2a78d6", "#eb6834", "#e34948"
-GRAY, GRAY_LIGHT = "#a8a69e", "#d6d4cc"
-NEUTRAL_MID = "#f0efec"
+GRAY, GRAY_LIGHT = "#667085", "#98a2b3"
+NEUTRAL_MID = "#eef1f4"
 
 CLASS_COLORS = {dd.CLS_REAL: ORANGE, dd.CLS_FP: BLUE, dd.CLS_NONE: GRAY, dd.CLS_OTHER: GRAY_LIGHT}
 SEQ_BLUE = ["#eef5fd", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
@@ -290,6 +290,27 @@ def fig_histogram(d: pd.DataFrame, col: str = "react_min") -> go.Figure:
     return base(fig, 360, margin=dict(l=8, r=16, t=28, b=8), bargap=0)
 
 
+def _qq_note(raw: np.ndarray, transformed: np.ndarray, r2: float, log: bool) -> str:
+    """Одна строка: форма хвоста и что из неё следует для порога «среднее + 3σ»."""
+    mu, sd = float(transformed.mean()), float(transformed.std())
+    above = float((transformed > mu + 3 * sd).mean()) if sd > 0 else 0.0
+    if not log:
+        if above > 0.002:
+            return (f"Правый хвост тяжелее нормы: часов выше «среднее + 3σ» — {dd.fmt_pct(above, 2)} "
+                    f"вместо 0,13 %, порог сработает чаще расчётного")
+        if above == 0:
+            return "Ни один час не превысил «среднее + 3σ» — на коротком окне такая оценка ненадёжна"
+        return f"Часов выше «среднее + 3σ» — {dd.fmt_pct(above, 2)}, близко к ожидаемым 0,13 %"
+    r2_raw = float(stats.probplot(raw, dist="norm")[1][2] ** 2)
+    if r2 > r2_raw + 0.05:
+        return (f"На логарифме точки ближе к прямой (R² {dd.fmt_num(r2, 3)} против {dd.fmt_num(r2_raw, 3)}): "
+                "порог лучше считать на этой шкале или по процентилям")
+    if above > 0.002:
+        return (f"Даже на ln(1 + x) часов выше «среднее + 3σ» — {dd.fmt_pct(above, 2)} "
+                f"вместо 0,13 % (R² {dd.fmt_num(r2, 3)})")
+    return f"На ln(1 + x) R² = {dd.fmt_num(r2, 3)}: расхождение с прямой небольшое"
+
+
 def fig_qq(counts: pd.Series, log: bool = False) -> tuple[go.Figure, float, int]:
     """QQ-график: число карточек в час против нормального закона.
 
@@ -297,12 +318,12 @@ def fig_qq(counts: pd.Series, log: bool = False) -> tuple[go.Figure, float, int]
     """
     if counts is None or len(counts) == 0:
         return empty(), float("nan"), 0
-    x = counts.to_numpy(float)
-    if len(x) < 20:
-        return empty("Меньше 20 часовых интервалов — выберите больший период"), float("nan"), len(x)
-    if log:
-        x = np.log1p(x)
+    raw = counts.to_numpy(float)
+    if len(raw) < 20:
+        return empty("Меньше 20 часовых интервалов — выберите больший период"), float("nan"), len(raw)
+    x = np.log1p(raw) if log else raw
     (osm, osr), (slope, intercept, r) = stats.probplot(x, dist="norm")
+    r2 = float(r ** 2)
     n = len(osm)
     idx = np.unique(np.r_[np.linspace(0, n - 1, min(n, 800)).astype(int), np.arange(max(0, n - 25), n)])
     fig = go.Figure()
@@ -314,7 +335,9 @@ def fig_qq(counts: pd.Series, log: bool = False) -> tuple[go.Figure, float, int]
                              hovertemplate="теор. %{x:.2f} · факт %{y:.1f}<extra></extra>"))
     fig.update_xaxes(title_text="Теоретические квантили N(0, 1)", showgrid=True, gridcolor=GRID)
     fig.update_yaxes(title_text="ln(1 + карточек в час)" if log else "Карточек в час")
-    return base(fig, 340, legend=True, margin=dict(l=8, r=16, t=36, b=8)), r ** 2, n
+    fig = base(fig, 340, legend=True, margin=dict(l=8, r=16, t=36, b=8))
+    fig._qq_note = _qq_note(raw, x, r2, log)
+    return fig, r2, n
 
 
 KDE_FEATURES = {

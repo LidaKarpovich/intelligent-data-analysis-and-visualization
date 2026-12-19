@@ -20,28 +20,36 @@ TILES = {
         ("ov_n", "Карточек"),
         ("ov_fp", "Доля False Positive"),
         ("ov_real", "Реальных инцидентов"),
+        ("ov_crit", "Взятие критических карточек"),
+    ],
+    "composition": [
         ("ov_ratio", "Ложных на один инцидент"),
         ("ov_none", "Без вердикта"),
         ("ov_react", "Медиана взятия в работу"),
-        ("ov_crit", "Взятие критических карточек"),
         ("ov_trend", "Поток к концу периода"),
     ],
-    "compare": [
+    "rules": [
         ("cp_top", "Топ-10 правил SIEM"),
         ("cp_noise", "Правил-«шумов» в топ-10"),
         ("cp_irp", "Самая «шумная» категория IRP"),
-        ("cp_peak", "Пик нагрузки"),
     ],
-    "eda": [
+    "wait": [
         ("ed_day", "Ждут взятия дольше суток"),
         ("ed_inst", "Взяты «мгновенно»"),
-        ("ed_sigma", "Часов выше «среднее + 3σ»"),
         ("ed_l2", "Решение на L2 против L1"),
     ],
-    "flows": [
+    "shape": [
+        ("ed_sigma", "Часов выше «среднее + 3σ»"),
+        ("cp_peak", "Пик нагрузки"),
+    ],
+    "flow": [
         ("fl_delta", "Изменение потока"),
         ("fl_main", "Главный вклад в изменение"),
-        ("fl_tune", "Правил без инцидентов в топ-20"),
+    ],
+    "search": [
+        ("fl_tune", "Правил с долей инцидентов менее 1% в топ-20"),
+    ],
+    "addresses": [
         ("fl_ext", "Внешних адресов в топ-20 src"),
     ],
 }
@@ -93,7 +101,7 @@ def _times(a: float, b: float) -> str:
 # ================================================================ Обзор
 def overview(d: pd.DataFrame, dates: pd.DatetimeIndex | None = None) -> dict:
     if d.empty:
-        return empty("overview")
+        return empty("overview") | empty("composition")
     n = len(d)
     days = len(dates) if dates is not None and len(dates) else int(d["date"].nunique())
     fp, real, none = _share(d, dd.CLS_FP), _share(d, dd.CLS_REAL), _share(d, dd.CLS_NONE)
@@ -174,7 +182,7 @@ def _trend(d: pd.DataFrame, dates: pd.DatetimeIndex | None = None) -> tuple[floa
 # ================================================================ Сравнение
 def compare(d: pd.DataFrame) -> dict:
     if d.empty:
-        return empty("compare")
+        return empty("rules")
     out = {}
     vc = d["rule"].value_counts()
     k = min(10, len(vc))
@@ -199,18 +207,23 @@ def compare(d: pd.DataFrame) -> dict:
     else:
         out.update(_tile("cp_irp", DASH, "мало категорий с ≥ 100 карточками"))
 
-    t = pd.crosstab(d["dow"], d["hour"])
-    i, j = np.unravel_index(np.argmax(t.values), t.shape)
-    night = d["hour"].between(0, 5).mean()
-    out.update(_tile("cp_peak", f"{dd.WEEKDAYS[t.index[i]]}, {t.columns[j]:02d}:00",
-                     f"ночью (00–06) — {dd.fmt_pct(night, 0)} карточек"))
     return out
 
 
 # ================================================================ Распределения
+def _peak_tile(d: pd.DataFrame) -> dict:
+    if d.empty:
+        return _tile("cp_peak", DASH)
+    t = pd.crosstab(d["dow"], d["hour"])
+    i, j = np.unravel_index(np.argmax(t.values), t.shape)
+    night = d["hour"].between(0, 5).mean()
+    return _tile("cp_peak", f"{dd.WEEKDAYS[t.index[i]]}, {t.columns[j]:02d}:00",
+                 f"ночью (00–06) — {dd.fmt_pct(night, 0)} карточек")
+
+
 def eda(d: pd.DataFrame, hourly: pd.Series | None = None) -> dict:
     if d.empty:
-        return empty("eda")
+        return empty("wait") | empty("shape")
     out = {}
     react_all = pd.to_numeric(d["react_min"], errors="coerce").dropna()
     if len(react_all):
@@ -240,6 +253,7 @@ def eda(d: pd.DataFrame, hourly: pd.Series | None = None) -> dict:
                          f"медианы: L1 {dd.fmt_minutes(med['L1'])}, L2 {dd.fmt_minutes(med['L2'])}", alert=r >= 10))
     else:
         out.update(_tile("ed_l2", DASH, "мало карточек L1 или L2"))
+    out.update(_peak_tile(d))
     return out
 
 
@@ -269,9 +283,12 @@ def flows(d: pd.DataFrame, prev: pd.DataFrame, cur: pd.DataFrame, n_days: int, t
         g = d.groupby("rule").agg(n=("cls", "size"), real=("cls", lambda s: (s == dd.CLS_REAL).mean()))
         g = g[g["n"] >= 30].sort_values("n", ascending=False).head(20)
         zero = g[g["real"] < 0.01]
-        out.update(_tile("fl_tune", dd.fmt_int(len(zero)),
-                         f"{dd.fmt_int(zero['n'].sum())} карточек — кандидаты на тюнинг" if len(zero)
-                         else "у всех есть подтверждённые инциденты", alert=len(zero) > 0))
+        scope = f"из {dd.fmt_int(len(g))} самых частых (≥ 30 карточек)"
+        if len(zero):
+            note = f"{scope}, доля реальных < 1 % · {dd.fmt_int(int(zero['n'].sum()))} карточек"
+        else:
+            note = f"{scope}: у всех доля реальных ≥ 1 %"
+        out.update(_tile("fl_tune", dd.fmt_int(len(zero)), note, alert=len(zero) > 0))
     else:
         out.update(_tile("fl_tune", DASH))
 

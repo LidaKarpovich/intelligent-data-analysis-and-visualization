@@ -20,6 +20,8 @@ from __future__ import annotations
 import pandas as pd
 from taipy.gui import Gui, navigate
 
+from chart_sync import ChartSyncLibrary
+
 import dashboard_charts as ch
 import dashboard_data as dd
 import dashboard_kpis as kp
@@ -34,13 +36,20 @@ PERIODS = dd.period_options(STORE)
 ORGS = dd.org_options(STORE)
 POLICIES = list(STORE.policies)
 period, org, crit_sel, policy = dd.PERIOD_ALL, dd.ALL, list(CRIT_ORDER), dd.default_policy(STORE)
+crit_caption = "Все уровни"
 SEG_LOV = list(dd.SEGMENTS)
 seg_by = SEG_LOV[0]
 METRIC_LOV = list(dd.METRICS)
 seg_metric = METRIC_LOV[0]
+MISS_VIEW_LOV = ["Доли (%)", "Количество"]
+miss_view = MISS_VIEW_LOV[0]
 
 NAV = [("/results", "1 · Итоги"), ("/agreement", "2 · Согласие"), ("/misses", "3 · Пропуски"),
-       ("/errors", "4 · Зоны ошибок"), ("/trust", "5 · Можно ли верить")]
+       ("/errors", "4 · Зоны ошибок"), ("/score", "5 · Уверенность"),
+       ("/curves", "6 · Кривые"), ("/shift", "7 · Сдвиг"), ("/drift", "8 · Динамика")]
+PAGE_NAV = [label for _, label in NAV]
+page_nav = PAGE_NAV[0]
+seg_height = "380px"
 
 
 def _filters(s) -> dd.Filters:
@@ -79,6 +88,15 @@ def dumbbell_rows(cv: dd.Confusion, c: dd.Confusion) -> list:
             ("Доля инцидентов в потоке", cv.pos / cv.n if cv.n else nan, c.pos / c.n if c.n else nan)]
 
 
+def crit_label(selected) -> str:
+    chosen = list(selected or [])
+    if not chosen or len(chosen) == len(CRIT_ORDER):
+        return "Все уровни"
+    if len(chosen) == 1:
+        return chosen[0]
+    return f"Выбрано {len(chosen)} из {len(CRIT_ORDER)}"
+
+
 def compute_all(store: dd.Store, f: dd.Filters, ctl: dict) -> dict:
     thr = dd.threshold_of(store, f)
     oper = dd.apply_filters(store, f)            # эксплуатация: фильтры шапки (месяц, организация, критичность)
@@ -98,7 +116,9 @@ def compute_all(store: dd.Store, f: dd.Filters, ctl: dict) -> dict:
     out |= dict(fig_sankey=ch.fig_sankey(c), fig_agree=ch.fig_agreement_monthly(mon, sel))
     out |= kp.agreement(oper, c, cv, acc=acc)
     # 3 · Пропуски
-    out |= dict(fig_miss=ch.fig_miss_monthly(mon, tm, sel, ref_label=acc), fig_missed_rules=ch.fig_missed_rules(oper))
+    miss_mode = "count" if str(ctl.get("miss_view", "")).startswith("Кол") else "rate"
+    out |= dict(fig_miss=ch.fig_miss_monthly(mon, tm, sel, ref_label=acc, mode=miss_mode),
+                fig_missed_rules=ch.fig_missed_rules(oper))
     out |= kp.misses(oper, c, mon_oper, thr, tm, val, acc=acc)
     # 4 · Зоны ошибок
     out |= view_segments(oper, ctl["seg_by"], ctl["seg_metric"])
@@ -110,10 +130,13 @@ def compute_all(store: dd.Store, f: dd.Filters, ctl: dict) -> dict:
                 fig_cal=ch.fig_calibration(val, oper), fig_drift=ch.fig_drift(mon, sel),
                 fig_dumbbell=ch.fig_dumbbell(dumbbell_rows(cv, c)))
     out |= kp.trust(oper, val, mon_oper, store.meta, acc=acc)
+    out["crit_caption"] = crit_label(f.crit)
+    seg = out.get("fig_seg")
+    out["seg_height"] = f"{int(getattr(getattr(seg, 'layout', None), 'height', None) or 380)}px"
     return out
 
 
-_ctl0 = dict(seg_by=seg_by, seg_metric=seg_metric)
+_ctl0 = dict(seg_by=seg_by, seg_metric=seg_metric, miss_view=miss_view)
 globals().update(compute_all(STORE, dd.Filters(policy=policy), _ctl0))   # начальные значения для Taipy
 
 
@@ -136,11 +159,28 @@ def on_reset(state, *args):
     with state:
         state.period, state.org, state.crit_sel = dd.PERIOD_ALL, dd.ALL, list(CRIT_ORDER)
         state.policy = dd.default_policy(STORE)
+        state.crit_caption = "Все уровни"
     on_filter(state)
 
 
 def on_segments(state, var_name, value):
-    _assign(state, view_segments(dd.apply_filters(STORE, _filters(state)), state.seg_by, state.seg_metric))
+    vals = view_segments(dd.apply_filters(STORE, _filters(state)), state.seg_by, state.seg_metric)
+    fig = vals["fig_seg"]
+    vals["seg_height"] = f"{int(getattr(fig.layout, 'height', None) or 380)}px"
+    _assign(state, vals)
+
+
+def on_page_nav(state, var_name=None, value=None):
+    label = value or state.page_nav
+    route = next((path.strip("/") for path, name in NAV if name == label), "results")
+    navigate(state, route)
+
+
+def on_navigate(state, page_name):
+    label = next((name for path, name in NAV if path.strip("/") == page_name), None)
+    if label:
+        state.page_nav = label
+    return page_name
 
 
 def on_init(state):
@@ -148,15 +188,16 @@ def on_init(state):
 
 
 # ================================================================ разметка страниц
-def card(title: str, fig: str, height: int, controls: str = "") -> str:
+def card(title: str, fig: str, height: int | str, controls: str = "", note: str = "") -> str:
     """Карточка графика: вопрос-заголовок, при необходимости переключатели, сам график.
     Обоснование выбора графика — в REPORT.md, а не на листе."""
     n_ctl = controls.count("selector")
     cols = " ".join(["1"] + ["auto"] * n_ctl)
+    note_html = f"<|{note}|text|class_name=card-note|>\n" if note else ""
     head = (f"<|layout|columns={cols}|gap=12px|class_name=card-head|\n<|{title}|text|class_name=card-title|>\n\n{controls}\n|>"
             if controls else f"<|{title}|text|class_name=card-title|>")
-    return (f"<|part|class_name=card|\n{head}\n"
-            f"<|chart|figure={{{fig}}}|plot_config={{PLOT_CONFIG}}|height={height}px|>\n|>")
+    return (f"<|part|class_name=card|\n{head}\n{note_html}"
+            f"<|chart|figure={{{fig}}}|plot_config={{PLOT_CONFIG}}|height={height if isinstance(height, str) else str(height) + 'px'}|>\n|>")
 
 
 def two(a: str, b: str, cols: str = "1 1") -> str:
@@ -176,13 +217,19 @@ root_page = """
 |>
 <|navbar|lov={NAV}|class_name=nav|>
 |>
+<|part|class_name=nav-select|
+<|{page_nav}|selector|lov={PAGE_NAV}|dropdown|label=Страница|on_change=on_page_nav|>
+|>
 
 <|layout|columns=1 1 2 2 auto|gap=12px|class_name=filters|
 <|{period}|selector|lov={PERIODS}|dropdown|label=Период эксплуатации|on_change=on_filter|>
 
 <|{org}|selector|lov={ORGS}|dropdown|label=Организация|on_change=on_filter|>
 
+<|part|
+<|{crit_caption}|text|class_name=crit-summary|>
 <|{crit_sel}|selector|lov={CRIT_ORDER}|dropdown|multiple|label=Критичность|on_change=on_filter|>
+|>
 
 <|{policy}|selector|lov={POLICIES}|dropdown|label=Порог модели: рабочий или «что если»|on_change=on_filter|>
 
@@ -198,55 +245,73 @@ root_page = """
 results_page = "\n\n".join([
     question("Что модель дала SOC за период эксплуатации?"),
     kp.markup("results"),
-    two(card("Карточки с вердиктом: сколько модель убрала из очереди и чем за это заплатили", "fig_waterfall", 380),
-        card("Сколько очереди надо разобрать, чтобы найти инциденты", "fig_gains", 380)),
+    two(card("Карточки с вердиктом: сколько модель убрала из очереди и чем за это заплатили", "fig_waterfall", 360),
+        card("Сколько очереди надо разобрать, чтобы найти инциденты", "fig_gains", 360)),
 ])
 
 agreement_page = "\n\n".join([
     question("Как часто модель соглашается с вердиктом аналитиков SOC?"),
     kp.markup("agreement"),
-    two(card("Вердикт аналитика → решение модели", "fig_sankey", 400),
-        card("Когда модель начала расходиться с аналитиками", "fig_agree", 400)),
+    two(card("Вердикт аналитика → решение модели", "fig_sankey", 380),
+        card("Когда модель начала расходиться с аналитиками", "fig_agree", 360)),
 ])
 
 misses_page = "\n\n".join([
     question("Сколько реальных инцидентов модель пропускает?"),
     kp.markup("misses"),
-    two(card("Доля пропущенных инцидентов по месяцам", "fig_miss", 400),
-        card("На каких правилах SIEM модель пропускает инциденты", "fig_missed_rules", 400),
+    two(card("Пропущенные инциденты по месяцам", "fig_miss", 380, controls=(
+            "<|{miss_view}|selector|lov={MISS_VIEW_LOV}|dropdown|label=Показать|on_change=on_filter|>")),
+        card("На каких правилах SIEM модель пропускает инциденты", "fig_missed_rules", 360),
         cols="3 2"),
 ])
 
 errors_page = "\n\n".join([
     question("Модель ошибается случайно или систематически? Где именно?"),
     kp.markup("errors"),
-    card("В каких срезах ошибок больше среднего", "fig_seg", 440, controls=(
+    card("В каких срезах ошибок больше, чем по всем карточкам", "fig_seg", "{seg_height}", controls=(
         "<|{seg_by}|selector|lov={SEG_LOV}|dropdown|label=Срез|on_change=on_segments|>\n\n"
         "<|{seg_metric}|selector|lov={METRIC_LOV}|dropdown|label=Ошибка|on_change=on_segments|>")),
-    card("Насколько модель была уверена, когда ошиблась", "fig_hist", 480),
 ])
 
-trust_page = "\n\n".join([
-    question("Можно ли верить оценке модели и не устарела ли она?"),
-    kp.markup("trust"),
-    card("Насколько модель различает инциденты и FP: ROC и PR с рабочим порогом", "fig_rocpr", 640),
-    two(card("Если модель пишет «30 %», сколько на самом деле инцидентов", "fig_cal", 400),
-        card("Что изменилось между приёмкой и эксплуатацией", "fig_dumbbell", 400)),
-    card("Когда модель начала устаревать", "fig_drift", 480),
+score_page = "\n\n".join([
+    question("Насколько модель была уверена, когда ошиблась?"),
+    kp.markup("score"),
+    card("Где лежат оценки найденных, ложных и пропущенных", "fig_hist", 480),
+])
+
+curves_page = "\n\n".join([
+    question("Насколько модель различает инциденты и ложные срабатывания?"),
+    kp.markup("curves"),
+    card("ROC и precision-recall на приёмке и в эксплуатации", "fig_rocpr", 580),
+])
+
+shift_page = "\n\n".join([
+    question("Не устарела ли модель после приёмки?"),
+    kp.markup("shift"),
+    two(card("Если модель выдаёт «30 %», сколько на самом деле инцидентов", "fig_cal", 280),
+        card("Что изменилось между приёмкой и эксплуатацией", "fig_dumbbell", 280)),
+])
+
+drift_page = "\n\n".join([
+    question("Когда модель начала устаревать?"),
+    card("Помесячная динамика", "fig_drift", 280,
+         note="Обогащение: заполнены оба поля, «Вендор из сием» и «Алерт»."),
 ])
 
 pages = {"/": root_page, "results": results_page, "agreement": agreement_page, "misses": misses_page,
-         "errors": errors_page, "trust": trust_page}
+         "errors": errors_page, "score": score_page, "curves": curves_page, "shift": shift_page,
+         "drift": drift_page}
 
 stylekit = {
     "color_primary": "#2a78d6", "color_secondary": "#52514e",
-    "color_background_light": "#f6f7f9", "color_paper_light": "#ffffff",
+    "color_background_light": "#f8f9fb", "color_paper_light": "#ffffff",
     "font_family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
     "border_radius": 10, "input_button_height": "40px", "root_margin": "0",
 }
 
 # Gui создаётся на уровне модуля: Taipy берёт переменные страниц из кадра, где вызван Gui()
 gui = Gui(pages=pages, css_file="dashboard.css")
+gui.add_library(ChartSyncLibrary())
 
 if __name__ == "__main__":
     gui.run(title="SOC · доверие к модели", dark_mode=False, stylekit=stylekit, port=5003,

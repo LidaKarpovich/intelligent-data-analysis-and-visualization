@@ -7,16 +7,21 @@ dashboard.py — дашборд Taipy «SOC · триаж алертов SIEM»:
 и открыть http://localhost:5002
 
 Страницы (на каждой — KPI-плитки и графики; выводы текстом — в REPORT.md, см. report.py):
-    Обзор              — ключевые цифры, динамика и состав исходов
-    Сравнение          — правила SIEM, категории IRP, нагрузка по часам, таблица
-    Распределения      — время реакции и решения, интенсивность потока, признаки
-    Потоки и плотность — категория → вердикт, изменение потока, плотность, источники, правила
+    Обзор        — объём, доля FP, инциденты, критические, поток по дням
+    Состав       — ложные на инцидент, без вердикта, скорость, тренд, исход и вердикт
+    Правила      — топ правил, шум выше среднего, таблица
+    Ожидание     — гистограмма взятия в работу, группы, L2
+    Форма        — когда приходят алерты, QQ и плотность
+    Потоки       — категория → вердикт и изменение потока
+    Где искать   — плотность, адреса, правила с инцидентами
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 from taipy.gui import Gui, navigate
+
+from chart_sync import ChartSyncLibrary
 
 import dashboard_charts as ch
 import dashboard_data as dd
@@ -40,9 +45,15 @@ SANKEY_LOV = list(ch.SANKEY_LEFT)
 sankey_left = SANKEY_LOV[0]
 HEX_LOV = ch.HEX_MODES
 hex_mode = HEX_LOV[0]
+qq_note = ""
 
-NAV = [("/overview", "Обзор"), ("/compare", "Сравнение"), ("/eda", "Распределения"),
-       ("/flows", "Потоки и плотность")]
+NAV = [("/overview", "Обзор"), ("/composition", "Состав"), ("/rules", "Правила"),
+       ("/rules_table", "Таблица правил"), ("/wait", "Ожидание"), ("/groups", "Группы ожидания"),
+       ("/shape", "Форма"), ("/flow", "Потоки"), ("/search", "Где искать"),
+       ("/addresses", "Адреса и правила")]
+PAGE_NAV = [label for _, label in NAV]
+page_nav = PAGE_NAV[0]
+crit_caption = "Все уровни"
 
 
 def _filters(s) -> dd.Filters:
@@ -77,7 +88,8 @@ def view_hist(d: pd.DataFrame, crit: str) -> dict:
 
 def view_qq(store: dd.Store, f: dd.Filters, log: bool) -> dict:
     fig, _, _ = ch.fig_qq(dd.hourly_counts(store, f), log)
-    return dict(fig_qq=fig)
+    note = getattr(fig, "_qq_note", "") or ""
+    return dict(fig_qq=fig, qq_note=note)
 
 
 def view_kde(d: pd.DataFrame, feature: str) -> dict:
@@ -118,6 +130,15 @@ def view_flows(store: dd.Store, d: pd.DataFrame, f: dd.Filters, left: str, hexm:
     return out
 
 
+def crit_label(selected) -> str:
+    chosen = list(selected or [])
+    if not chosen or len(chosen) == len(CRIT_ORDER):
+        return "Все уровни"
+    if len(chosen) == 1:
+        return chosen[0]
+    return f"Выбрано {len(chosen)} из {len(CRIT_ORDER)}"
+
+
 def compute_all(store: dd.Store, f: dd.Filters, ctl: dict) -> dict:
     d = dd.apply_filters(store, f)
     dates = dd.scope_dates(store, f)
@@ -127,6 +148,7 @@ def compute_all(store: dd.Store, f: dd.Filters, ctl: dict) -> dict:
     out.update(view_compare(store, f, d))
     out.update(view_eda(store, f, d, ctl))
     out.update(view_flows(store, d, f, ctl["sankey_left"], ctl["hex_mode"]))
+    out["crit_caption"] = crit_label(f.crit)
     return out
 
 
@@ -154,6 +176,7 @@ def on_filter(state, var_name=None, value=None):
 def on_reset(state, *args):
     with state:
         state.period, state.day_type, state.source, state.crit_sel = PERIODS[0], DAY_TYPES[0], dd.ALL, list(CRIT_ORDER)
+        state.crit_caption = "Все уровни"
     on_filter(state)
 
 
@@ -185,6 +208,19 @@ def on_hex(state, var_name, value):
     _assign(state, view_hex(STORE, _filters(state), _d(state), state.hex_mode))
 
 
+def on_page_nav(state, var_name=None, value=None):
+    label = value or state.page_nav
+    route = next((path.strip("/") for path, name in NAV if name == label), "overview")
+    navigate(state, route)
+
+
+def on_navigate(state, page_name):
+    label = next((name for path, name in NAV if path.strip("/") == page_name), None)
+    if label:
+        state.page_nav = label
+    return page_name
+
+
 def on_init(state):
     navigate(state, "overview")
 
@@ -199,6 +235,9 @@ root_page = """
 |>
 <|navbar|lov={NAV}|class_name=nav|>
 |>
+<|part|class_name=nav-select|
+<|{page_nav}|selector|lov={PAGE_NAV}|dropdown|label=Страница|on_change=on_page_nav|>
+|>
 
 <|layout|columns=1 1 1 2 auto|gap=12px|class_name=filters|
 <|{period}|selector|lov={PERIODS}|dropdown|label=Период|on_change=on_filter|>
@@ -207,7 +246,10 @@ root_page = """
 
 <|{source}|selector|lov={SOURCES}|dropdown|label=Источник инцидента|on_change=on_filter|>
 
+<|part|
+<|{crit_caption}|text|class_name=crit-summary|>
 <|{crit_sel}|selector|lov={CRIT_ORDER}|dropdown|multiple|label=Критичность|on_change=on_filter|>
+|>
 
 <|Сбросить фильтры|button|on_action=on_reset|class_name=reset|>
 |>
@@ -221,50 +263,51 @@ root_page = """
 overview_page = """
 """ + kp.markup("overview") + """
 
-<|layout|columns=3 2|gap=16px|
-<|part|class_name=card|
-<|Как меняется исход карточек|text|class_name=card-title|>
-<|chart|figure={fig_mix}|plot_config={PLOT_CONFIG}|height=380px|>
-|>
-<|part|class_name=card|
-<|Какой вердикт получает карточка?|text|class_name=card-title|>
-<|chart|figure={fig_verdicts}|plot_config={PLOT_CONFIG}|height=380px|>
-|>
-|>
-
 <|part|class_name=card|
 <|Сколько карточек поступает каждый день|text|class_name=card-title|>
 <|chart|figure={fig_daily}|plot_config={PLOT_CONFIG}|height=340px|>
 |>
 """
 
-compare_page = """
-""" + kp.markup("compare") + """
+composition_page = """
+""" + kp.markup("composition") + """
+
+<|layout|columns=3 2|gap=16px|
+<|part|class_name=card|
+<|Как меняется исход карточек|text|class_name=card-title|>
+<|chart|figure={fig_mix}|plot_config={PLOT_CONFIG}|height=360px|>
+|>
+<|part|class_name=card|
+<|Какой вердикт получает карточка?|text|class_name=card-title|>
+<|chart|figure={fig_verdicts}|plot_config={PLOT_CONFIG}|height=360px|>
+|>
+|>
+"""
+
+rules_page = """
+""" + kp.markup("rules") + """
 
 <|layout|columns=1 1|gap=16px|
 <|part|class_name=card|
 <|Какие правила SIEM дают больше всего карточек|text|class_name=card-title|>
-<|chart|figure={fig_top_rules}|plot_config={PLOT_CONFIG}|height=400px|>
+<|chart|figure={fig_top_rules}|plot_config={PLOT_CONFIG}|height=380px|>
 |>
 <|part|class_name=card|
 <|Где «шума» больше среднего|text|class_name=card-title|>
-<|chart|figure={fig_fp_dev}|plot_config={PLOT_CONFIG}|height=400px|>
+<|chart|figure={fig_fp_dev}|plot_config={PLOT_CONFIG}|height=380px|>
 |>
-|>
-
-<|part|class_name=card|
-<|Когда поступают алерты: день недели × час|text|class_name=card-title|>
-<|chart|figure={fig_heat}|plot_config={PLOT_CONFIG}|height=300px|>
-|>
-
-<|part|class_name=card|
-<|У каких правил объём, исход и скорость реакции не совпадают?|text|class_name=card-title|>
-<|{rules_tbl}|table|show_all|downloadable|class_name=rules-table|>
 |>
 """
 
-eda_page = """
-""" + kp.markup("eda") + """
+rules_table_page = """
+<|part|class_name=card|
+<|У каких правил объём, исход и скорость реакции не совпадают?|text|class_name=card-title|>
+<|{rules_tbl}|table|page_size=12|show_all=False|downloadable|class_name=rules-table|>
+|>
+"""
+
+wait_page = """
+""" + kp.markup("wait") + """
 
 <|part|class_name=card|
 <|layout|columns=1 auto|class_name=card-head|
@@ -274,6 +317,32 @@ eda_page = """
 |>
 <|chart|figure={fig_hist}|plot_config={PLOT_CONFIG}|height=360px|>
 |>
+"""
+
+groups_page = """
+<|layout|columns=1 1|gap=16px|
+<|part|class_name=card|
+<|layout|columns=1 auto|class_name=card-head|
+<|Какие группы ждут взятия в работу дольше?|text|class_name=card-title|>
+
+<|{violin_by}|selector|lov={VIOLIN_LOV}|dropdown|label=Группировка|on_change=on_violin|>
+|>
+<|chart|figure={fig_violin}|plot_config={PLOT_CONFIG}|height=380px|>
+|>
+<|part|class_name=card|
+<|Насколько дольше живёт карточка после эскалации на L2?|text|class_name=card-title|>
+<|chart|figure={fig_rain}|plot_config={PLOT_CONFIG}|height=380px|>
+|>
+|>
+"""
+
+shape_page = """
+""" + kp.markup("shape") + """
+
+<|part|class_name=card|
+<|Когда поступают алерты: день недели × час|text|class_name=card-title|>
+<|chart|figure={fig_heat}|plot_config={PLOT_CONFIG}|height=300px|>
+|>
 
 <|layout|columns=1 1|gap=16px|
 <|part|class_name=card|
@@ -282,7 +351,8 @@ eda_page = """
 
 <|{qq_log}|toggle|label=ln(1 + x)|on_change=on_qq|>
 |>
-<|chart|figure={fig_qq}|plot_config={PLOT_CONFIG}|height=360px|>
+<|{qq_note}|text|class_name=card-note|>
+<|chart|figure={fig_qq}|plot_config={PLOT_CONFIG}|height=340px|>
 |>
 <|part|class_name=card|
 <|layout|columns=1 auto|class_name=card-head|
@@ -290,28 +360,13 @@ eda_page = """
 
 <|{kde_feature}|selector|lov={KDE_LOV}|dropdown|label=Признак|on_change=on_kde|>
 |>
-<|chart|figure={fig_kde}|plot_config={PLOT_CONFIG}|height=360px|>
-|>
-|>
-
-<|layout|columns=1 1|gap=16px|
-<|part|class_name=card|
-<|layout|columns=1 auto|class_name=card-head|
-<|Какие группы ждут взятия в работу дольше?|text|class_name=card-title|>
-
-<|{violin_by}|selector|lov={VIOLIN_LOV}|dropdown|label=Группировка|on_change=on_violin|>
-|>
-<|chart|figure={fig_violin}|plot_config={PLOT_CONFIG}|height=400px|>
-|>
-<|part|class_name=card|
-<|Насколько дольше живёт карточка после эскалации на L2?|text|class_name=card-title|>
-<|chart|figure={fig_rain}|plot_config={PLOT_CONFIG}|height=400px|>
+<|chart|figure={fig_kde}|plot_config={PLOT_CONFIG}|height=340px|>
 |>
 |>
 """
 
-flows_page = """
-""" + kp.markup("flows") + """
+flow_page = """
+""" + kp.markup("flow") + """
 
 <|layout|columns=1 1|gap=16px|
 <|part|class_name=card|
@@ -320,13 +375,17 @@ flows_page = """
 
 <|{sankey_left}|selector|lov={SANKEY_LOV}|dropdown|label=Слева|on_change=on_sankey|>
 |>
-<|chart|figure={fig_sankey}|plot_config={PLOT_CONFIG}|height=480px|>
+<|chart|figure={fig_sankey}|plot_config={PLOT_CONFIG}|height=460px|>
 |>
 <|part|class_name=card|
 <|За счёт чего изменился поток карточек|text|class_name=card-title|>
-<|chart|figure={fig_wf}|plot_config={PLOT_CONFIG}|height=480px|>
+<|chart|figure={fig_wf}|plot_config={PLOT_CONFIG}|height=460px|>
 |>
 |>
+"""
+
+search_page = """
+""" + kp.markup("search") + """
 
 <|part|class_name=card|
 <|layout|columns=1 auto|class_name=card-head|
@@ -336,31 +395,38 @@ flows_page = """
 |>
 <|chart|figure={fig_hex}|plot_config={PLOT_CONFIG}|height=460px|>
 |>
+"""
 
-<|layout|columns=2 3|gap=16px|
+addresses_page = """
+""" + kp.markup("addresses") + """
+
+<|layout|columns=1 1|gap=16px|
 <|part|class_name=card|
 <|Какие адреса-источники порождают больше всего карточек?|text|class_name=card-title|>
 <|chart|figure={fig_dot}|plot_config={PLOT_CONFIG}|height=520px|>
 |>
 <|part|class_name=card|
 <|Какие правила долго разбирают и при этом находят реальные инциденты?|text|class_name=card-title|>
-<|chart|figure={fig_bubble}|plot_config={PLOT_CONFIG}|height=520px|>
+<|chart|figure={fig_bubble}|plot_config={PLOT_CONFIG}|height=480px|>
 |>
 |>
 """
 
-pages = {"/": root_page, "overview": overview_page, "compare": compare_page, "eda": eda_page,
-         "flows": flows_page}
+pages = {"/": root_page, "overview": overview_page, "composition": composition_page,
+         "rules": rules_page, "rules_table": rules_table_page, "wait": wait_page,
+         "groups": groups_page, "shape": shape_page, "flow": flow_page,
+         "search": search_page, "addresses": addresses_page}
 
 stylekit = {
     "color_primary": "#2a78d6", "color_secondary": "#52514e",
-    "color_background_light": "#f6f7f9", "color_paper_light": "#ffffff",
+    "color_background_light": "#f8f9fb", "color_paper_light": "#ffffff",
     "font_family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
     "border_radius": 10, "input_button_height": "40px", "root_margin": "0",
 }
 
 # Gui создаётся на уровне модуля: Taipy берёт переменные страниц из кадра, где вызван Gui()
 gui = Gui(pages=pages, css_file="dashboard.css")
+gui.add_library(ChartSyncLibrary())
 
 if __name__ == "__main__":
     gui.run(title="SOC · триаж алертов SIEM", dark_mode=False, stylekit=stylekit, port=5002,

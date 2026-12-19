@@ -11,9 +11,19 @@ import unittest
 import numpy as np
 import pandas as pd
 
+import dashboard_charts as ch
 import dashboard_data as dd
 from feature_registry import CAT_FEATURES_12, FEATURE_ORDER_73, NUMERIC_FEATURES_43, REGISTRY
 from prepare import compute_psi_numeric, hexbin_aggregate
+
+
+class TestWaterfallHeight(unittest.TestCase):
+    def test_bar_stays_thick_until_the_cap(self):
+        self.assertEqual(ch.waterfall_px(6), 364)
+        self.assertEqual(ch.waterfall_px(11), 584)
+        self.assertEqual(ch.waterfall_px(21), 620)
+        for n in (6, 11):
+            self.assertGreaterEqual(ch.waterfall_px(n), 100 + 44 * n)
 
 
 class TestRegistry(unittest.TestCase):
@@ -88,6 +98,20 @@ class TestTopNAdditivity(unittest.TestCase):
             self.assertLessEqual(slc["additivity_diff"], 1e-12)
             self.assertGreaterEqual(slc["coverage"], 0.0)
             self.assertLessEqual(slc["coverage"], 1.0)
+
+
+class TestFallbackHistogram(unittest.TestCase):
+    def test_last_node_is_not_counted_twice(self):
+        cn = pd.DataFrame({
+            "raw_value": [0.0, 1.0, 2.0, 3.0],
+            "bin_n": [10, 20, 30, 30],
+            "is_discrete": [False, False, False, False],
+        })
+        mids, counts, width = ch.fallback_histogram(cn, drop_endpoint=True)
+        self.assertEqual(list(counts), [10, 20, 30])
+        self.assertEqual(len(mids), 3)
+        self.assertEqual(int(counts.sum()), 60)
+        self.assertTrue(np.all(width > 0))
 
 
 class TestStatsAndHexbin(unittest.TestCase):

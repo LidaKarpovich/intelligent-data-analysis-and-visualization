@@ -30,10 +30,11 @@ TILES = {
                ("m_high", "Пропущено высокой критичности"), ("m_near", "Уверенные пропуски")],
     "errors": [("e_worst", "Где пропусков больше всего"), ("e_rare", "Пропуски на редких правилах"),
                ("e_new", "Пропуски на правилах вне обучения"), ("e_fp", "FP в приоритете (FPR)")],
-    "trust": [("t_auc", "Качество ранжирования (AUC)"), ("t_cal", "Модель завышает вероятность"),
-              ("t_flow", "Обогащение заполнено"), ("t_worst", "Худший месяц")],
+    "score": [("m_near", "Уверенные пропуски")],
+    "curves": [("t_auc", "Качество ранжирования (AUC)"), ("t_cal", "Модель завышает вероятность")],
+    "shift": [("t_flow", "Вендор и алерт заполнены"), ("t_worst", "Худший месяц")],
 }
-TEXT_TILES = {"e_worst", "t_worst"}
+TEXT_TILES = {"t_worst"}
 
 
 def markup(page: str) -> str:
@@ -59,8 +60,11 @@ def empty(page: str) -> dict:
 
 
 def _short(s, n: int = 30) -> str:
-    s = str(s)
-    return s if len(s) <= n else s[: n - 1] + "…"
+    s = str(s).strip()
+    if len(s) <= n:
+        return s
+    cut = s[:n].rsplit(" ", 1)[0].rstrip(" ,.;:—-")
+    return (cut or s[: n - 1]) + "…"
 
 
 # ---------------------------------------------------------------- 1. Итоги
@@ -159,8 +163,8 @@ def errors(oper: pd.DataFrame, c: dd.Confusion, cv: dd.Confusion | None = None, 
                 worst = (by, r)
     if worst:
         by, r = worst
-        out = _tile("e_worst", _short(r["seg"], 28),
-                    f"{by[0].lower() + by[1:]} · {int(r['fn'])} из {int(r['n'])}", alert=True)
+        out = _tile("e_worst", f"{int(r['fn'])} из {int(r['n'])}",
+                    f"{by}: {_short(r['seg'], 42)}", alert=True)
     else:
         out = _tile("e_worst", "Нет явных зон", "в пределах случайности")
     inc = oper[oper["y"] == 1]
@@ -168,14 +172,14 @@ def errors(oper: pd.DataFrame, c: dd.Confusion, cv: dd.Confusion | None = None, 
     if len(rare):
         rr = float((~rare["pred"]).mean())
         out |= _tile("e_rare", dd.fmt_pct(rr, 0),
-                     f"{int((~rare['pred']).sum())} из {len(rare)} · в среднем {dd.fmt_pct(c.miss)}",
+                     f"{int((~rare['pred']).sum())} из {len(rare)} · по всем инцидентам {dd.fmt_pct(c.miss)}",
                      alert=rr > 2 * c.miss)
     else:
         out |= _tile("e_rare", DASH, "нет инцидентов редких правил")
     unseen = inc[inc["rule_train_n"] == 0]
     if len(unseen):
         ru = float((~unseen["pred"]).mean())
-        out |= _tile("e_new", dd.fmt_pct(ru, 0), f"{int((~unseen['pred']).sum())} из {len(unseen)} · в среднем {dd.fmt_pct(c.miss)}",
+        out |= _tile("e_new", dd.fmt_pct(ru, 0), f"{int((~unseen['pred']).sum())} из {len(unseen)} · по всем инцидентам {dd.fmt_pct(c.miss)}",
                      alert=ru > 2 * c.miss)
     else:
         out |= _tile("e_new", DASH, "нет инцидентов новых правил")
@@ -190,7 +194,7 @@ def errors(oper: pd.DataFrame, c: dd.Confusion, cv: dd.Confusion | None = None, 
 def trust(oper: pd.DataFrame, val: pd.DataFrame, mon_oper: pd.DataFrame, meta: dict, acc: str = "на приёмке") -> dict:
     lab, lab_v = oper[oper["y"] >= 0], val[val["y"] >= 0]
     if lab.empty:
-        return empty("trust")
+        return empty("curves") | empty("shift")
     a, av = dd.auc(lab["y"], lab["proba"]), dd.auc(lab_v["y"], lab_v["proba"])
     out = _tile("t_auc", dd.fmt_num(a, 2) if np.isfinite(a) else DASH,
                 f"{acc} {dd.fmt_num(av, 2)}" if np.isfinite(av) else "",
@@ -203,7 +207,7 @@ def trust(oper: pd.DataFrame, val: pd.DataFrame, mon_oper: pd.DataFrame, meta: d
     enr = float((lab["has_vendor"] & lab["has_alert"]).mean())
     enr_v = float((lab_v["has_vendor"] & lab_v["has_alert"]).mean()) if len(lab_v) else np.nan
     out |= _tile("t_flow", dd.fmt_pct(enr, 0),
-                 f"{acc} {dd.fmt_pct(enr_v, 0)}",
+                 f"оба поля SIEM непусты; {acc} {dd.fmt_pct(enr_v, 0)}",
                  alert=bool(np.isfinite(enr_v) and enr < enr_v * 0.75))
     m = mon_oper.dropna(subset=["auc"])
     if len(m):
